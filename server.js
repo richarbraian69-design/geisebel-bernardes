@@ -58,10 +58,26 @@ app.use((err, req, res, next) => {
   res.status(500).json({ erro: 'falha interna' });
 });
 
+/* Confere os segredos sem nunca imprimir o valor.
+   Pega o caso em que uma referencia do Railway nao foi resolvida e ficou
+   gravada como texto, o que transformaria o token numa string adivinhavel. */
+function conferirSegredos() {
+  [['RESUMO_TOKEN', 32], ['PUBLIC_TOKEN', 24]].forEach(([nome, minimo]) => {
+    const v = process.env[nome];
+    if (!v) return console.warn(`${nome} nao definida: a rota correspondente fica desligada.`);
+    if (v.includes('${') || v.includes('}}')) {
+      return console.error(`${nome} parece uma referencia nao resolvida. Troque por um valor aleatorio no Railway.`);
+    }
+    if (v.length < minimo) return console.warn(`${nome} tem so ${v.length} caracteres; use ao menos ${minimo}.`);
+    console.log(`${nome}: ok (${v.length} caracteres).`);
+  });
+}
+
 (async () => {
   try {
     await migrar();
     await sincronizarUsuarios();
+    conferirSegredos();
   } catch (e) {
     console.error('Falha ao preparar o banco:', e.message);
     process.exit(1);
