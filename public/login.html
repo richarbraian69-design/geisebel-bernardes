@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Entrar · Metas Geise Bel</title>
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#D8DADD">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<div class="login-tela">
+  <div class="login-cx">
+    <div class="marca"><svg viewBox="0 0 24 24"><path d="M4 19V10M10 19V5M16 19v-6M22 19H2"/></svg></div>
+    <h1>Metas Geise Bel</h1>
+    <p class="sub2">Painel diário da clínica. Entre para continuar.</p>
+
+    <div class="login-erro" id="erro"></div>
+
+    <form id="form" autocomplete="on">
+      <div class="form-g">
+        <div class="campo">
+          <label for="login">Usuário</label>
+          <input id="login" name="username" type="text" autocomplete="username"
+                 autocapitalize="none" spellcheck="false" required>
+        </div>
+        <div class="campo">
+          <label for="senha">Senha</label>
+          <input id="senha" name="password" type="password" autocomplete="current-password" required>
+        </div>
+      </div>
+      <button class="btn-full" id="enviar" type="submit">Entrar</button>
+    </form>
+
+    <p class="login-rodape">Esta tela guarda dados de paciente.<br>Não compartilhe seu acesso.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var form = document.getElementById('form');
+  var erro = document.getElementById('erro');
+  var botao = document.getElementById('enviar');
+
+  function mostraErro(msg) {
+    erro.textContent = msg;
+    erro.classList.add('on');
+  }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    erro.classList.remove('on');
+    botao.disabled = true;
+    botao.textContent = 'Entrando...';
+
+    fetch('/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        login: document.getElementById('login').value,
+        senha: document.getElementById('senha').value
+      })
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) throw new Error(res.j.erro || 'não foi possível entrar');
+        // Leva meta e anotação do localStorage antigo, uma única vez.
+        var antigo = null;
+        try { antigo = JSON.parse(localStorage.getItem('metas-geisebel-v2') || 'null'); } catch (e) {}
+        if (antigo && (antigo.meta || antigo.nota)) {
+          return fetch('/api/migrar-local', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ meta: antigo.meta, anotacao: antigo.nota })
+          }).catch(function () {});
+        }
+      })
+      .then(function () { location.href = '/'; })
+      .catch(function (e) {
+        mostraErro(e.message);
+        botao.disabled = false;
+        botao.textContent = 'Entrar';
+      });
+  });
+
+  document.getElementById('login').focus();
+})();
+</script>
+</body>
+</html>

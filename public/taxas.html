@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Taxas · Metas Geise Bel</title>
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#D8DADD">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<div class="shell">
+  <div class="main">
+    <header class="top">
+      <div style="display:flex;align-items:center;gap:11px">
+        <div class="logo" style="margin:0"><svg viewBox="0 0 24 24"><path d="M4 19V10M10 19V5M16 19v-6M22 19H2"/></svg></div>
+        <div>
+          <div style="font-size:15px;font-weight:700;letter-spacing:-.02em">Taxas da clínica</div>
+          <div style="font-size:11.5px;color:var(--ink-2);font-weight:500" id="sub">somente leitura</div>
+        </div>
+      </div>
+    </header>
+
+    <div class="body">
+      <div id="conteudo"><div class="carregando">Carregando...</div></div>
+    </div>
+
+    <p class="foot">Visão só de leitura: sem nome e sem telefone de paciente.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var BRL  = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+  var BRL2 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  var N0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+  var N1 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  var MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+
+  var token = new URLSearchParams(location.search).get('t') || '';
+  var alvo = document.getElementById('conteudo');
+
+  if (!token) {
+    alvo.innerHTML = '<div class="card"><div class="vazio"><b>Link incompleto</b>' +
+      'Este endereço precisa do token de leitura no final.</div></div>';
+    return;
+  }
+
+  fetch('/api/taxas-publicas?t=' + encodeURIComponent(token))
+    .then(function (r) {
+      if (r.status === 401) throw new Error('Token inválido ou expirado.');
+      if (!r.ok) throw new Error('Não foi possível carregar.');
+      return r.json();
+    })
+    .then(desenha)
+    .catch(function (e) {
+      alvo.innerHTML = '<div class="card"><div class="vazio"><b>' + e.message + '</b>' +
+        'Peça um link novo para quem administra o painel.</div></div>';
+    });
+
+  function cartaoTaxa(k, v, meta, tipo, maior, base) {
+    var txt = v === null || v === undefined ? '—'
+      : tipo === 'pct' ? N1.format(v) + '%'
+      : tipo === 'rs' ? BRL.format(v) : N1.format(v) + 'x';
+    var classe = 'cinza', seta = '';
+    if (v !== null && v !== undefined && meta) {
+      var bom = maior ? v >= meta : v <= meta;
+      classe = bom ? 'verde' : 'vermelho';
+      seta = bom ? '▲' : '▼';
+    }
+    var rod = meta ? ('meta ' + (tipo === 'pct' ? N1.format(meta) + '%' : BRL.format(meta))) : (base || '');
+    return '<div class="tx"><div class="k">' + k + '</div>' +
+      '<div class="linha"><span class="v ' + classe + '">' + txt + '</span>' +
+      '<span class="seta ' + classe + '">' + seta + '</span></div>' +
+      '<div class="m">' + rod + '</div></div>';
+  }
+
+  function bloco(titulo, sub, m, mt) {
+    return '<section class="card" style="margin-bottom:14px">' +
+      '<div class="card-h"><h3>' + titulo + '</h3></div>' +
+      '<p class="lead">' + sub + '</p>' +
+      '<div class="taxas">' +
+        cartaoTaxa('Lead → agendamento', m.taxa_agendamento, mt.agendamento, 'pct', true) +
+        cartaoTaxa('Comparecimento', m.taxa_comparecimento, mt.comparecimento, 'pct', true) +
+        cartaoTaxa('Fechamento', m.taxa_fechamento, mt.fechamento, 'pct', true) +
+        cartaoTaxa('Ticket médio', m.ticket_medio, mt.ticket, 'rs', true) +
+        cartaoTaxa('Custo por lead', m.cpl, mt.cpl, 'rs', false) +
+        cartaoTaxa('CAC', m.cac, null, 'rs', false, 'por fechamento do tráfego') +
+        cartaoTaxa('Retorno do tráfego', m.retorno_trafego, null, 'x', true, 'sobre o investido') +
+      '</div></section>';
+  }
+
+  function desenha(d) {
+    var p = d.data.split('-');
+    document.getElementById('sub').textContent = MESES[Number(p[1]) - 1] + ' ' + p[0] + ' · somente leitura';
+
+    var meta = d.meta;
+    var html = '<section class="card" style="margin-bottom:14px">' +
+      '<div class="card-h"><h2>' + BRL.format(meta.faturado) + '</h2><div class="sp"></div>' +
+      '<span class="btn" style="cursor:default">Meta ' + BRL.format(meta.meta) + '</span></div>' +
+      '<p class="lead">' + (meta.pc !== null ? N0.format(Math.round(meta.pc)) + '% da meta do mês. ' : '') +
+      'Faltam ' + BRL.format(meta.falta) + ' em ' + meta.dias_restantes + ' dia' +
+      (meta.dias_restantes === 1 ? '' : 's') + '.</p>' +
+      '<div class="funil">';
+
+    var max = Math.max.apply(null, d.funil.map(function (e) { return e.valor; })) || 1;
+    var cores = ['linear-gradient(90deg,#34D399,#10B981)', 'linear-gradient(90deg,#8B5CF6,#6D4AED)',
+                 'linear-gradient(90deg,#93C5FD,#60A5FA)', 'linear-gradient(90deg,#818CF8,#6366F1)'];
+    d.funil.forEach(function (e, i) {
+      html += '<div class="fet"><span class="fn">' + e.nome + '</span>' +
+        '<span class="fb"><i style="width:' + Math.max(3, e.valor / max * 100) + '%;background:' + cores[i] + '"></i></span>' +
+        '<span class="fv">' + N0.format(e.valor) + '</span></div>';
+    });
+    html += '</div></section>';
+
+    html += bloco('Mês inteiro', 'De 1º até o fim do mês.', d.periodos.mes, d.metas_taxa);
+    html += bloco('Últimos 7 dias', 'Janela móvel terminando hoje.', d.periodos.sete_dias, d.metas_taxa);
+    alvo.innerHTML = html;
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,997 @@
+/* Painel diario + CRM da Dra. Geisebel Bernardes.
+   Os numeros vem da API; o simulador roda no navegador. */
+(function () {
+  'use strict';
+
+  /* ================= formatos ================= */
+  var BRL  = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+  var BRL2 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  var N0   = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+  var N1   = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  var el = function (id) { return document.getElementById(id); };
+  var MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var MES_CURTO = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  var WD = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+
+  var ROTULO_ORIGEM = { trafego:'Tráfego', indicacao:'Indicação', retorno:'Retorno', organico:'Orgânico', outro:'Outro' };
+  var ROTULO_STATUS = { novo:'Novo', em_conversa:'Em conversa', agendado:'Agendado', compareceu:'Compareceu',
+                        faltou:'Faltou', fechou:'Fechou', nao_fechou:'Não fechou' };
+  var CORES = ['#2563EB','#8B5CF6','#10B981','#F59E0B','#EC4899','#06B6D4','#6366F1','#EF4444'];
+
+  function corDoNome(nome) {
+    var s = 0;
+    for (var i = 0; i < nome.length; i++) s = (s * 31 + nome.charCodeAt(i)) >>> 0;
+    return CORES[s % CORES.length];
+  }
+  function iniciais(nome) {
+    var p = String(nome || '?').trim().split(/\s+/);
+    return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+  }
+  /** Data ISO -> '02/12'. Nunca passa por new Date() local, que desloca o dia. */
+  function dataCurta(iso) {
+    if (!iso) return '—';
+    var p = iso.split('-');
+    return p[2] + '/' + p[1];
+  }
+  function pctTxt(v, casas) { return v === null || v === undefined ? '—' : N1.format(v) + '%'; }
+  function dinTxt(v) { return v === null || v === undefined ? '—' : BRL.format(v); }
+
+  /* ================= rede ================= */
+  function api(caminho, opcoes) {
+    var o = opcoes || {};
+    o.credentials = 'same-origin';
+    if (o.body && typeof o.body !== 'string') {
+      o.headers = Object.assign({ 'content-type': 'application/json' }, o.headers || {});
+      o.body = JSON.stringify(o.body);
+    }
+    return fetch('/api' + caminho, o).then(function (r) {
+      if (r.status === 401) { location.href = '/login.html'; throw new Error('sessão expirada'); }
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.erro || 'falha na requisição');
+        return j;
+      }).catch(function (e) {
+        if (e instanceof SyntaxError) throw new Error('resposta inesperada do servidor');
+        throw e;
+      });
+    });
+  }
+
+  var tToast;
+  function toast(msg, erro) {
+    var t = el('toast');
+    t.textContent = msg;
+    t.classList.toggle('erro', !!erro);
+    t.classList.add('on');
+    clearTimeout(tToast);
+    tToast = setTimeout(function () { t.classList.remove('on'); }, 2800);
+  }
+
+  /* ================= modal ================= */
+  function abreModal(html) {
+    el('modal-cx').innerHTML = '<div class="puxador"></div>' + html;
+    el('modal').classList.add('on');
+    document.body.style.overflow = 'hidden';
+  }
+  function fechaModal() {
+    el('modal').classList.remove('on');
+    document.body.style.overflow = '';
+  }
+  el('modal').addEventListener('click', function (ev) { if (ev.target === this) fechaModal(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') fechaModal(); });
+
+  /* ================= estado ================= */
+  var P = null;              // resposta de /api/painel
+  var CHAVE_SIM = 'metas-sim-v3';
+  var S = { inv: 200, cpl: 18, ag: 5, fe: 70, tk: 8000, ou: 0, dias: 30 };
+  var META = 100000;
+  var nota = '';
+  var hojeISO = null;
+
+  function salvaSim() { try { localStorage.setItem(CHAVE_SIM, JSON.stringify(S)); } catch (e) {} }
+  function carregaSim() {
+    try {
+      var o = JSON.parse(localStorage.getItem(CHAVE_SIM) || 'null');
+      if (o) for (var k in S) if (typeof o[k] === 'number' && isFinite(o[k])) S[k] = o[k];
+    } catch (e) {}
+  }
+
+  /* ================= navegação ================= */
+  var ABAS = [
+    { id: 'painel',    nome: 'Painel',    icone: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z' },
+    { id: 'hoje',      nome: 'Hoje',      icone: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2' },
+    { id: 'pacientes', nome: 'Pacientes', icone: 'M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0' },
+    { id: 'dia',       nome: 'Dia',       icone: 'M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z' }
+  ];
+  var abaAtual = 'painel';
+
+  function montaNav() {
+    var topo = el('nav'), rodape = el('navmob');
+    topo.innerHTML = ''; rodape.innerHTML = '';
+    ABAS.forEach(function (a) {
+      var b = document.createElement('button');
+      b.textContent = a.nome;
+      b.dataset.aba = a.id;
+      b.addEventListener('click', function () { vaPara(a.id); });
+      topo.appendChild(b);
+
+      var m = document.createElement('button');
+      m.dataset.aba = a.id;
+      m.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + a.icone + '"/></svg><span>' + a.nome + '</span>';
+      m.addEventListener('click', function () { vaPara(a.id); });
+      rodape.appendChild(m);
+    });
+  }
+
+  function vaPara(id) {
+    abaAtual = id;
+    ABAS.forEach(function (a) {
+      var ativa = a.id === id;
+      var v = el('v-' + a.id);
+      if (v) v.classList.toggle('on', ativa);
+    });
+    document.querySelectorAll('[data-aba]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.aba === id);
+    });
+    document.querySelectorAll('[data-ir]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.ir === id);
+    });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (id === 'hoje') carregaHoje();
+    if (id === 'pacientes') carregaPacientes();
+    if (id === 'dia') carregaDias();
+  }
+  document.querySelectorAll('[data-ir]').forEach(function (b) {
+    b.addEventListener('click', function () { vaPara(b.dataset.ir); });
+  });
+
+  /* ================= PAINEL ================= */
+
+  function carregaPainel() {
+    return api('/painel').then(function (dados) {
+      P = dados;
+      hojeISO = dados.data;
+      META = Number(dados.meta.meta) || 100000;
+      nota = dados.config.anotacao || '';
+
+      var primeiraVez = !localStorage.getItem(CHAVE_SIM);
+      if (primeiraVez) semeiaSimulador();
+      S.dias = S.dias || diasNoMes(hojeISO);
+
+      el('me').textContent = '··';
+      api('/eu').then(function (r) { el('me').textContent = iniciais(r.usuario.nome); }).catch(function () {});
+
+      montaMes();
+      montaCenarios();
+      sincronizaControles();
+      renderPainel();
+      carregaMeses();
+    });
+  }
+
+  /* Na primeira abertura os sliders partem do que foi medido, mas só quando há
+     amostra suficiente. Semear com 3 consultas produz uma projeção absurda, e
+     a projeção absurda é a que vira decisão de orçamento. Sem amostra, parte
+     das metas configuradas. */
+  var MINIMO = { cpl: 20, ag: 30, fe: 5, tk: 3 };
+
+  function semeiaSimulador() {
+    var m = P.periodos.mes, mt = P.metas_taxa;
+    S.cpl = (m.cpl && m.leads_trafego_meta >= MINIMO.cpl) ? m.cpl : (mt.cpl || 18);
+    S.ag  = (m.taxa_agendamento && m.leads >= MINIMO.ag) ? m.taxa_agendamento : (mt.agendamento || 5);
+    S.fe  = (m.taxa_fechamento && m.compareceram >= MINIMO.fe) ? m.taxa_fechamento : (mt.fechamento || 70);
+    S.tk  = (m.ticket_medio && m.fecharam >= MINIMO.tk) ? m.ticket_medio : (mt.ticket || 8000);
+
+    var invDia = m.dias_lancados >= 5 ? m.investimento / m.dias_lancados : 0;
+    if (invDia > 0) S.inv = Math.round(invDia / 10) * 10;
+
+    S.cpl = Math.min(45, Math.max(5, S.cpl));
+    S.ag  = Math.min(20, Math.max(1, S.ag));
+    S.fe  = Math.min(100, Math.max(20, S.fe));
+    S.tk  = Math.min(20000, Math.max(2000, S.tk));
+    S.inv = Math.min(600, Math.max(0, S.inv));
+    S.dias = diasNoMes(hojeISO);
+    salvaSim();
+  }
+
+  function diasNoMes(isoData) {
+    var p = isoData.split('-');
+    return new Date(Date.UTC(Number(p[0]), Number(p[1]), 0)).getUTCDate();
+  }
+
+  /* ---- grade de dias ---- */
+  var NDIAS = 30, DIAHOJE = 1, LARG = 38;
+
+  function montaMes() {
+    var p = hojeISO.split('-');
+    var ano = Number(p[0]), mes = Number(p[1]) - 1;
+    NDIAS = diasNoMes(hojeISO);
+    DIAHOJE = Number(p[2]);
+
+    el('t-ritmo').textContent = 'Ritmo de ' + MESES[mes];
+    el('hdr-mes').textContent = MESES[mes] + ' ' + ano;
+
+    var dh = el('days'); dh.innerHTML = '';
+    for (var i = 1; i <= NDIAS; i++) {
+      var wd = new Date(Date.UTC(ano, mes, i)).getUTCDay();
+      var fds = (wd === 0 || wd === 6);
+      var c = document.createElement('div');
+      c.className = 'day' + (fds ? ' we' : '') + (i === DIAHOJE ? ' now' : '');
+      c.innerHTML = (i === DIAHOJE ? '<span class="pin"></span>' : '') +
+        '<span class="d">' + WD[wd] + '</span><span class="n">' + i + '</span>';
+      dh.appendChild(c);
+    }
+
+    var TR = [
+      { k: 'leads', nm: 'Leads',         sb: 'chegam no WhatsApp',   ic: '💬', cls: 'g', bg: '#ECFDF5' },
+      { k: 'agen',  nm: 'Agendamentos',  sb: 'consultas marcadas',   ic: '📅', cls: 'v', bg: '#F5F3FF' },
+      { k: 'proc',  nm: 'Procedimentos', sb: 'fechados na consulta', ic: '🤝', cls: 's', bg: '#EFF6FF' },
+      { k: 'fat',   nm: 'Faturamento',   sb: 'total do mês',         ic: '💰', cls: 'i', bg: '#EEF2FF' }
+    ];
+    var lr = el('tl-rows'), tr = el('tl-tracks');
+    lr.innerHTML = ''; tr.innerHTML = '';
+    TR.forEach(function (t) {
+      var r = document.createElement('div');
+      r.className = 'row';
+      r.innerHTML = '<div class="dot" style="background:' + t.bg + '">' + t.ic + '</div>' +
+        '<div><div class="nm">' + t.nm + '</div><div class="sb">' + t.sb + '</div></div>';
+      lr.appendChild(r);
+
+      var w = document.createElement('div');
+      w.className = 'trow';
+      var cells = '<div class="cells">';
+      for (var i = 1; i <= NDIAS; i++) {
+        var wd = new Date(Date.UTC(ano, mes, i)).getUTCDay();
+        cells += '<div class="cell' + ((wd === 0 || wd === 6) ? ' we' : '') + '"><i></i></div>';
+      }
+      cells += '</div><div class="bar ' + t.cls + '" id="bar-' + t.k + '"><span class="bn"></span>' +
+               '<span class="bc"><b></b><span></span></span></div>';
+      w.innerHTML = cells;
+      tr.appendChild(w);
+    });
+
+    var nl = el('nowline');
+    nl.hidden = false;
+    nl.style.left = ((DIAHOJE - 0.5) * LARG) + 'px';
+    var r = el('tl-r');
+    if (r && DIAHOJE > 6) r.scrollLeft = Math.max(0, (DIAHOJE - 6) * LARG);
+  }
+
+  /* ---- simulação ---- */
+  function calc() {
+    var invMes = S.inv * S.dias;
+    var leads = S.cpl > 0 ? invMes / S.cpl : 0;
+    var agen = leads * (S.ag / 100);
+    var proc = agen * (S.fe / 100);
+    var fatTrf = proc * S.tk;
+    var fatTot = fatTrf + S.ou;
+    var alvo = Math.max(0, META - S.ou);
+    var procNec = S.tk > 0 ? alvo / S.tk : 0;
+    var agenNec = S.fe > 0 ? procNec / (S.fe / 100) : Infinity;
+    var leadNec = S.ag > 0 ? agenNec / (S.ag / 100) : Infinity;
+    return {
+      invMes: invMes, leads: leads, leadDia: S.dias > 0 ? leads / S.dias : 0,
+      agen: agen, proc: proc, fatTrf: fatTrf, fatTot: fatTot,
+      pc: META > 0 ? fatTot / META * 100 : 0,
+      cac: proc > 0 ? invMes / proc : 0, roas: invMes > 0 ? fatTrf / invMes : 0,
+      cad: agen > 0 ? S.dias / agen : 0,
+      procNec: procNec, agenNec: agenNec, leadNec: leadNec
+    };
+  }
+
+  function renderPainel() {
+    if (!P) return;
+    var d = calc();
+
+    el('hdr-meta').textContent = BRL.format(META);
+
+    /* --- alerta do dia anterior --- */
+    var al = el('alerta-dia');
+    if (!P.ontem_preenchido.dia_lancado) {
+      al.innerHTML = '<div class="aviso"><span class="ai">📌</span><div>O dia ' + dataCurta(P.ontem) +
+        ' ainda não teve investimento e leads lançados. Sem isso, CPL, custo por agendamento e CAC ficam sem base.' +
+        ' <b style="text-decoration:underline;cursor:pointer" id="ir-dia">Lançar agora</b></div></div>';
+      var b = el('ir-dia');
+      if (b) b.addEventListener('click', function () { vaPara('dia'); el('d-data').value = P.ontem; });
+    } else al.innerHTML = '';
+
+    /* --- orb e projeção --- */
+    var pc = Math.max(0, d.pc);
+    el('orb-pc').textContent = N0.format(Math.round(Math.min(999, pc))) + '%';
+    var orb = el('orb');
+    orb.classList.toggle('good', pc >= 100);
+    orb.classList.toggle('warn', pc < 80);
+    el('fat').textContent = N0.format(Math.round(d.fatTot));
+    var gap = d.fatTot - META;
+    el('cap').textContent = gap >= 0
+      ? 'A projeção passa a meta em ' + BRL.format(gap) + ', investindo ' + BRL.format(d.invMes) + ' no mês.'
+      : 'Faltam ' + BRL.format(-gap) + ' para a meta de ' + BRL.format(META) + '.';
+
+    var pl = el('pills'); pl.innerHTML = '';
+    function pz(txt, cls) {
+      var s = document.createElement('span');
+      s.className = 'pz' + (cls ? ' ' + cls : '');
+      s.textContent = txt;
+      pl.appendChild(s);
+    }
+    pz(N1.format(d.roas) + 'x de retorno', d.roas >= 8 ? 'ok' : 'bad');
+    pz(N0.format(Math.round(d.proc)) + ' procedimentos');
+    pz('CAC ' + BRL.format(d.cac), d.cac <= S.tk * 0.25 ? 'ok' : 'bad');
+
+    /* --- barras do ritmo --- */
+    var un = function (v) { return N0.format(Math.round(v)); };
+    var mil = function (v) { return v >= 1000 ? 'R$ ' + N0.format(Math.round(v / 1000)) + ' mil' : BRL.format(v); };
+    var linhas = {
+      leads: { got: d.leads,  need: d.leadNec, fmt: un,  gap: un },
+      agen:  { got: d.agen,   need: d.agenNec, fmt: un,  gap: un },
+      proc:  { got: d.proc,   need: d.procNec, fmt: un,  gap: un },
+      fat:   { got: d.fatTot, need: META,      fmt: function (v) { return BRL.format(v); }, gap: mil }
+    };
+    var nomes = { leads: 'Leads', agen: 'Agendamentos', proc: 'Procedimentos', fat: 'Faturamento' };
+    var largura = NDIAS * LARG - 8;
+    Object.keys(linhas).forEach(function (k) {
+      var r = linhas[k], bar = el('bar-' + k);
+      if (!bar) return;
+      var frac = (isFinite(r.need) && r.need > 0) ? Math.min(1, r.got / r.need) : 0;
+      bar.style.width = Math.max(132, largura * frac) + 'px';
+      bar.querySelector('.bn').textContent = nomes[k] + ' · ' + r.fmt(r.got) + ' de ' + (isFinite(r.need) ? r.fmt(r.need) : '—');
+      var pronto = frac >= 0.999;
+      bar.querySelector('.bc b').style.background = pronto ? '#10B981' : '#F43F5E';
+      bar.querySelector('.bc span').textContent = pronto ? 'No ritmo'
+        : (isFinite(r.need) ? 'faltam ' + r.gap(Math.max(0, r.need - r.got)) : 'sem meta');
+    });
+
+    renderTaxas();
+    renderFunil();
+    renderOrigens();
+    renderOndeEstamos();
+    renderAlavancas(d);
+    renderRitmo(d);
+    marcaCenarios();
+
+    el('nota').value = nota;
+    el('nc').textContent = nota.length + '/300';
+  }
+
+  /* ---- taxas medidas vs meta ---- */
+  function renderTaxas() {
+    var qual = el('tx-periodo').value;
+    var m = P.periodos[qual];
+    var mt = P.metas_taxa;
+    el('tx-periodo-l').textContent = qual === 'ontem' ? 'Ontem ' + dataCurta(P.ontem)
+      : qual === 'sete_dias' ? 'Últimos 7 dias' : 'Mês inteiro';
+
+    var itens = [
+      { k: 'Lead → agendamento', v: m.taxa_agendamento,    meta: mt.agendamento,    tipo: 'pct', maior: true,
+        base: m.agendados + ' de ' + m.leads + ' leads' },
+      { k: 'Comparecimento',     v: m.taxa_comparecimento, meta: mt.comparecimento, tipo: 'pct', maior: true,
+        base: m.compareceram + ' de ' + m.consultas_resolvidas + ' consultas' },
+      { k: 'Fechamento',         v: m.taxa_fechamento,     meta: mt.fechamento,     tipo: 'pct', maior: true,
+        base: m.fecharam + ' de ' + m.compareceram + ' que vieram' },
+      { k: 'Ticket médio',       v: m.ticket_medio,        meta: mt.ticket,         tipo: 'rs',  maior: true,
+        base: m.fecharam + ' fechamento' + (m.fecharam === 1 ? '' : 's') },
+      { k: 'Custo por lead',     v: m.cpl,                 meta: mt.cpl,            tipo: 'rs',  maior: false,
+        base: dinTxt(m.investimento) + ' / ' + m.leads_trafego_meta + ' leads' },
+      { k: 'Custo por agend.',   v: m.custo_agendamento,   meta: null,              tipo: 'rs',  maior: false,
+        base: m.agendados_trafego + ' do tráfego' },
+      { k: 'CAC',                v: m.cac,                 meta: null,              tipo: 'rs',  maior: false,
+        base: m.fecharam_trafego + ' fechamento' + (m.fecharam_trafego === 1 ? '' : 's') + ' do tráfego' },
+      { k: 'Retorno do tráfego', v: m.retorno_trafego,     meta: null,              tipo: 'x',   maior: true,
+        base: dinTxt(m.faturamento_trafego) + ' sobre o investido' }
+    ];
+
+    var alvo = el('taxas'); alvo.innerHTML = '';
+    itens.forEach(function (it) {
+      var txt = it.v === null || it.v === undefined ? '—'
+        : it.tipo === 'pct' ? N1.format(it.v) + '%'
+        : it.tipo === 'rs' ? BRL.format(it.v)
+        : N1.format(it.v) + 'x';
+
+      // A cor diz se está bom; a seta diz para que lado saiu da meta.
+      // Um CPL acima da meta é ▲ e vermelho ao mesmo tempo, e isso é o certo.
+      var classe = 'cinza', seta = '';
+      if (it.v !== null && it.v !== undefined && it.meta) {
+        var bom = it.maior ? it.v >= it.meta : it.v <= it.meta;
+        classe = bom ? 'verde' : 'vermelho';
+        seta = it.v >= it.meta ? '▲' : '▼';
+      }
+      var metaTxt = it.meta
+        ? ('meta ' + (it.tipo === 'pct' ? N1.format(it.meta) + '%' : BRL.format(it.meta)))
+        : it.base;
+
+      var c = document.createElement('div');
+      c.className = 'tx';
+      c.innerHTML = '<div class="k">' + it.k + '</div>' +
+        '<div class="linha"><span class="v ' + classe + '">' + txt + '</span>' +
+        '<span class="seta ' + classe + '">' + seta + '</span></div>' +
+        '<div class="m">' + metaTxt + '</div>';
+      alvo.appendChild(c);
+    });
+
+    if (m.consultas_pendentes > 0) {
+      var aviso = document.createElement('div');
+      aviso.className = 'tx';
+      aviso.style.gridColumn = '1 / -1';
+      aviso.innerHTML = '<div class="m" style="margin:0">' + m.consultas_pendentes +
+        ' consulta' + (m.consultas_pendentes === 1 ? '' : 's') +
+        ' sem resultado marcado neste período. O comparecimento só conta as já resolvidas.</div>';
+      alvo.appendChild(aviso);
+    }
+  }
+  el('tx-periodo').addEventListener('change', renderTaxas);
+
+  /* ---- funil ---- */
+  function renderFunil() {
+    var f = P.funil, max = Math.max.apply(null, f.map(function (e) { return e.valor; })) || 1;
+    var cores = ['linear-gradient(90deg,#34D399,#10B981)', 'linear-gradient(90deg,#8B5CF6,#6D4AED)',
+                 'linear-gradient(90deg,#93C5FD,#60A5FA)', 'linear-gradient(90deg,#818CF8,#6366F1)'];
+    var alvo = el('funil'); alvo.innerHTML = '';
+    f.forEach(function (e, i) {
+      var pctLarg = Math.max(3, (e.valor / max) * 100);
+      var w = document.createElement('div');
+      w.className = 'fet';
+      w.innerHTML = '<span class="fn">' + e.nome + '</span>' +
+        '<span class="fb"><i style="width:' + pctLarg + '%;background:' + cores[i] + '"></i></span>' +
+        '<span class="fv">' + N0.format(e.valor) + '</span>';
+      alvo.appendChild(w);
+    });
+  }
+
+  /* ---- por origem ---- */
+  function renderOrigens() {
+    var lista = P.origens.filter(function (o) { return o.leads > 0 || o.faturamento > 0; })
+      .sort(function (a, b) { return b.faturamento - a.faturamento; });
+    var alvo = el('origens'); alvo.innerHTML = '';
+    if (!lista.length) {
+      alvo.innerHTML = '<div class="vazio"><b>Nada lançado ainda</b>Os leads aparecem aqui conforme forem cadastrados.</div>';
+      return;
+    }
+    var total = lista.reduce(function (s, o) { return s + o.faturamento; }, 0);
+    lista.forEach(function (o) {
+      var w = document.createElement('div');
+      w.className = 'lv';
+      var parte = total > 0 ? (o.faturamento / total * 100) : 0;
+      w.innerHTML = '<div class="li">' + (o.origem === 'trafego' ? '📣' : o.origem === 'indicacao' ? '🤝'
+        : o.origem === 'retorno' ? '🔁' : o.origem === 'organico' ? '🌱' : '•') + '</div>' +
+        '<div class="lb"><div class="n">' + (ROTULO_ORIGEM[o.origem] || o.origem) + '</div>' +
+        '<div class="c">' + o.leads + ' lead' + (o.leads === 1 ? '' : 's') + ' · ' +
+        o.fechamentos + ' fechamento' + (o.fechamentos === 1 ? '' : 's') + '</div></div>' +
+        '<div class="lr"><div class="need">' + BRL.format(o.faturamento) + '</div>' +
+        '<div class="tag" style="color:var(--ink-3)">' + N0.format(parte) + '% do total</div></div>';
+      alvo.appendChild(w);
+    });
+  }
+
+  /* ---- onde estamos ---- */
+  function renderOndeEstamos() {
+    var m = P.meta;
+    el('s-feito').innerHTML = '<em>R$ </em>' + N0.format(Math.round(m.faturado));
+    el('s-feito-d').textContent = m.pc !== null ? N0.format(Math.round(m.pc)) + '% da meta' : 'do mês';
+    el('s-falta').innerHTML = '<em>R$ </em>' + N0.format(Math.round(m.falta));
+    el('s-falta-d').textContent = 'para a meta';
+    el('s-pf').textContent = m.procedimentos_restantes === null ? '—' : N0.format(m.procedimentos_restantes);
+    el('s-pf-d').textContent = 'no ticket de ' + BRL.format(m.ticket_alvo);
+    el('s-pd').innerHTML = m.por_dia === null ? '—' : '<em>R$ </em>' + N0.format(Math.round(m.por_dia));
+    el('s-pd-d').textContent = m.dias_restantes + ' dia' + (m.dias_restantes === 1 ? '' : 's') + ' no mês';
+
+    var avulsas = P.periodos.mes.consultas_avulsas;
+    el('avulsas-v').innerHTML = '<em>R$ </em>' + N0.format(Math.round(P.periodos.mes.faturamento_consultas));
+    el('avulsas-c').textContent = avulsas + ' veio e não fechou';
+  }
+
+  /* ---- alavancas ---- */
+  function alavancas(d) {
+    var cplNec = (isFinite(d.leadNec) && d.leadNec > 0) ? d.invMes / d.leadNec : NaN;
+    var agNec  = d.leads > 0 ? (d.procNec / (S.fe / 100)) / d.leads * 100 : NaN;
+    var feNec  = d.agen > 0 ? d.procNec / d.agen * 100 : NaN;
+    var invNec = (isFinite(d.leadNec) && S.dias > 0) ? d.leadNec * S.cpl / S.dias : NaN;
+    return [
+      { k: 'cpl', ic: '💸', n: 'Custo por lead', c: 'Hoje em ' + BRL2.format(S.cpl),
+        txt: isFinite(cplNec) && cplNec > 0 ? BRL2.format(cplNec) : 'fora de alcance',
+        ok: cplNec >= S.cpl, gap: isFinite(cplNec) && S.cpl > 0 ? Math.abs(cplNec - S.cpl) / S.cpl : 9 },
+      { k: 'ag', ic: '📅', n: 'Lead vira agendamento', c: 'Hoje em ' + N1.format(S.ag) + '%',
+        txt: isFinite(agNec) && agNec <= 100 ? N1.format(agNec) + '%' : 'acima de 100%',
+        ok: agNec <= S.ag, gap: isFinite(agNec) && S.ag > 0 ? Math.abs(agNec - S.ag) / S.ag : 9 },
+      { k: 'fe', ic: '🤝', n: 'Consulta vira procedimento', c: 'Hoje em ' + N1.format(S.fe) + '%',
+        txt: isFinite(feNec) && feNec <= 100 ? N1.format(feNec) + '%' : 'acima de 100%',
+        ok: feNec <= S.fe, gap: isFinite(feNec) && S.fe > 0 ? Math.abs(feNec - S.fe) / S.fe : 9 },
+      { k: 'inv', ic: '📈', n: 'Investimento por dia', c: 'Hoje em ' + BRL.format(S.inv),
+        txt: isFinite(invNec) ? BRL.format(invNec) : 'fora de alcance',
+        ok: invNec <= S.inv, gap: isFinite(invNec) && S.inv > 0 ? Math.abs(invNec - S.inv) / S.inv : 9 }
+    ];
+  }
+
+  function renderAlavancas(d) {
+    var L = el('levers'); L.innerHTML = '';
+    var linhas = alavancas(d);
+    var pend = linhas.filter(function (r) { return !r.ok && isFinite(r.gap); })
+      .sort(function (a, b) { return a.gap - b.gap; });
+    var quente = pend.length ? pend[0].k : null;
+
+    linhas.forEach(function (r) {
+      var w = document.createElement('div');
+      w.className = 'lv' + (r.k === quente ? ' hot' : '');
+      w.innerHTML = '<div class="li">' + r.ic + '</div>' +
+        '<div class="lb"><div class="n">' + r.n + '</div><div class="c">' + r.c + '</div></div>' +
+        '<div class="lr"><div class="need ' + (r.ok ? 'ok' : 'no') + '">' + r.txt + '</div>' +
+        '<div class="tag ' + (r.ok ? 'ok' : 'no') + '">' + (r.ok ? 'com folga' : 'precisa mover') + '</div></div>';
+      L.appendChild(w);
+    });
+
+    el('lev-note').textContent = 'Para bater ' + BRL.format(META) + ' são necessários ' +
+      N0.format(Math.ceil(d.procNec)) + ' procedimentos no ticket de ' + BRL.format(S.tk) + '.' +
+      (quente ? ' A alavanca destacada é a que exige o menor movimento.' : ' Nos números atuais a meta já fecha.');
+  }
+
+  function renderRitmo(d) {
+    el('s-ld').textContent = N1.format(d.leadDia);
+    el('s-lm').textContent = N0.format(Math.round(d.leads)) + ' no mês';
+    el('s-ag').textContent = N0.format(Math.round(d.agen));
+    el('s-ag-d').textContent = d.agen > 0 ? ('1 a cada ' + N1.format(d.cad) + ' dias') : 'nenhum';
+    el('s-pr').textContent = N0.format(Math.round(d.proc));
+    el('s-pr-d').textContent = N1.format(d.proc / 4.3) + ' por semana';
+    el('s-iv').innerHTML = '<em>R$ </em>' + N0.format(Math.round(d.invMes));
+    el('s-iv-d').textContent = BRL.format(S.inv) + ' por dia';
+    el('s-cac').innerHTML = '<em>R$ </em>' + N0.format(Math.round(d.cac));
+    el('s-ro').innerHTML = N1.format(d.roas) + '<em>x</em>';
+
+    var ok = d.fatTot >= META && META > 0;
+    el('bonus').classList.toggle('hot', ok);
+    el('bonus-v').textContent = ok ? BRL.format(d.fatTot * 0.01) : 'R$ 0';
+    el('bonus-t').textContent = ok ? 'liberado' : 'bloqueado';
+    el('bonus-t').className = 'tag ' + (ok ? 'ok' : 'no');
+  }
+
+  /* ---- mês a mês ---- */
+  function carregaMeses() {
+    api('/meses?n=6').then(function (r) {
+      var c = el('chart'); c.innerHTML = '';
+      var max = Math.max.apply(null, r.meses.map(function (m) { return m.faturamento; }).concat([META])) * 1.12 || 1;
+      r.meses.forEach(function (m) {
+        var mesNum = Number(m.mes.slice(5, 7)) - 1;
+        var h = Math.max(4, (m.faturamento / max) * 104);
+        var w = document.createElement('div');
+        w.className = 'bc';
+        var cls = 'bb' + (m.faturamento >= META && META > 0 ? ' hl' : '');
+        w.innerHTML = '<div class="bv">' + (m.vazio ? '—' : N0.format(Math.round(m.faturamento / 1000)) + 'k') + '</div>' +
+          '<div class="' + cls + '" style="height:' + h + 'px"></div>' +
+          '<div class="bl">' + MES_CURTO[mesNum] + '</div>';
+        c.appendChild(w);
+      });
+      var vazios = r.meses.filter(function (m) { return m.vazio; }).length;
+      el('chart-note').textContent = vazios
+        ? 'Meses sem barra ainda não têm procedimento lançado no painel.'
+        : 'Soma dos procedimentos fechados em cada mês.';
+    }).catch(function () {});
+  }
+
+  /* ---- cenários ---- */
+  function cenarios() {
+    var mt = P ? P.metas_taxa : { cpl: 18, agendamento: 5, fechamento: 70 };
+    var m = P ? P.periodos.mes : null;
+    return [
+      { id: 'real', nm: 'Números reais', ic: '📍', d: 'medido no mês',
+        v: m && m.cpl ? { cpl: m.cpl, ag: m.taxa_agendamento || mt.agendamento, fe: m.taxa_fechamento || mt.fechamento }
+                      : { cpl: mt.cpl, ag: mt.agendamento, fe: mt.fechamento } },
+      { id: 'meta',   nm: 'Meta',         ic: '🎯', d: 'as metas de taxa', v: { cpl: mt.cpl, ag: mt.agendamento, fe: mt.fechamento } },
+      { id: 'julho',  nm: 'Julho',        ic: '📗', d: 'CPL 21,61',        v: { cpl: 21.61, ag: 6.5, fe: 76.9 } },
+      { id: 'agosto', nm: 'Agosto',       ic: '🏆', d: 'CPL 10,49',        v: { cpl: 10.49, ag: 4.9, fe: 80.0 } }
+    ];
+  }
+
+  function montaCenarios() {
+    var s = el('scn'); s.innerHTML = '';
+    cenarios().forEach(function (p) {
+      var b = document.createElement('button');
+      b.className = 'sc'; b.type = 'button'; b.dataset.cen = p.id;
+      b.innerHTML = '<div class="ci">' + p.ic + '</div><div class="cn">' + p.nm + '</div>' +
+        '<div class="cd">' + p.d + '</div><div class="cb" data-v>—</div>';
+      b.addEventListener('click', function () {
+        S.cpl = Math.min(45, Math.max(5, p.v.cpl));
+        S.ag  = Math.min(20, Math.max(1, p.v.ag));
+        S.fe  = Math.min(100, Math.max(20, p.v.fe));
+        sincronizaControles(); renderPainel(); salvaSim();
+      });
+      s.appendChild(b);
+    });
+  }
+
+  function marcaCenarios() {
+    cenarios().forEach(function (p) {
+      var b = document.querySelector('.sc[data-cen="' + p.id + '"]');
+      if (!b) return;
+      var on = Math.abs(p.v.cpl - S.cpl) < 0.13 && Math.abs(p.v.ag - S.ag) < 0.06 && Math.abs(p.v.fe - S.fe) < 0.3;
+      b.classList.toggle('on', on);
+      var inv = S.inv * S.dias;
+      var f = (p.v.cpl > 0 ? inv / p.v.cpl : 0) * (p.v.ag / 100) * (p.v.fe / 100) * S.tk + S.ou;
+      b.querySelector('[data-v]').textContent = META > 0 ? N0.format(Math.round(f / META * 100)) + '% da meta' : '—';
+    });
+  }
+
+  /* ---- controles ---- */
+  var MAPA = [
+    ['r-inv', 'inv', 'v-inv', function (v) { return BRL.format(v); }],
+    ['r-cpl', 'cpl', 'v-cpl', function (v) { return BRL2.format(v); }],
+    ['r-ag',  'ag',  'v-ag',  function (v) { return N1.format(v) + '%'; }],
+    ['r-fe',  'fe',  'v-fe',  function (v) { return N1.format(v) + '%'; }],
+    ['r-tk',  'tk',  'v-tk',  function (v) { return BRL.format(v); }],
+    ['r-ou',  'ou',  'v-ou',  function (v) { return BRL.format(v); }]
+  ];
+
+  function sincronizaControles() {
+    MAPA.forEach(function (m) { el(m[0]).value = S[m[1]]; el(m[2]).textContent = m[3](S[m[1]]); });
+    el('i-meta').value = META;
+    el('i-dias').value = S.dias;
+    if (!P) return;
+    var m = P.periodos.mes;
+    el('h-cpl').textContent = 'Medido no mês: ' + (m.cpl ? BRL2.format(m.cpl) : 'sem dado ainda');
+    el('h-ag').textContent  = 'Medido no mês: ' + pctTxt(m.taxa_agendamento);
+    el('h-fe').textContent  = 'Medido no mês: ' + pctTxt(m.taxa_fechamento);
+    el('h-tk').textContent  = 'Medido no mês: ' + (m.ticket_medio ? BRL.format(m.ticket_medio) : 'sem fechamento ainda');
+    el('h-inv').textContent = m.dias_lancados
+      ? 'Média lançada: ' + BRL.format(m.investimento / m.dias_lancados) + ' por dia'
+      : 'Verba só de captação de leads';
+  }
+
+  MAPA.forEach(function (m) {
+    el(m[0]).addEventListener('input', function () {
+      S[m[1]] = parseFloat(this.value);
+      el(m[2]).textContent = m[3](S[m[1]]);
+      renderPainel(); salvaSim();
+    });
+  });
+
+  var tMeta;
+  el('i-meta').addEventListener('input', function () {
+    var v = parseFloat(this.value);
+    META = isFinite(v) && v >= 0 ? v : 0;
+    renderPainel();
+    clearTimeout(tMeta);
+    tMeta = setTimeout(function () {
+      api('/config', { method: 'PUT', body: { meta_mes: META } })
+        .then(function () { return carregaPainel(); })
+        .catch(function (e) { toast(e.message, true); });
+    }, 900);
+  });
+
+  el('i-dias').addEventListener('input', function () {
+    var v = parseInt(this.value, 10);
+    S.dias = isFinite(v) && v > 0 ? v : 1;
+    renderPainel(); salvaSim();
+  });
+
+  var tNota;
+  el('nota').addEventListener('input', function () {
+    nota = this.value.slice(0, 300);
+    el('nc').textContent = nota.length + '/300';
+    clearTimeout(tNota);
+    tNota = setTimeout(function () {
+      api('/config', { method: 'PUT', body: { anotacao: nota } }).catch(function (e) { toast(e.message, true); });
+    }, 900);
+  });
+
+  /* ================= HOJE ================= */
+  function carregaHoje() {
+    var data = el('hoje-data').value || hojeISO;
+    el('hoje-data').value = data;
+    el('hoje-lista').innerHTML = '<div class="carregando">Carregando...</div>';
+    api('/hoje?data=' + encodeURIComponent(data)).then(function (r) {
+      el('hoje-titulo').textContent = data === hojeISO ? 'Consultas de hoje' : 'Consultas de ' + dataCurta(data);
+      var alvo = el('hoje-lista');
+      if (!r.consultas.length) {
+        alvo.innerHTML = '<div class="vazio"><b>Nenhuma consulta nesta data</b>' +
+          'Marque a data da consulta no cadastro do paciente para ele aparecer aqui.</div>';
+        return;
+      }
+      alvo.innerHTML = '';
+      r.consultas.forEach(function (p) { alvo.appendChild(cartaoHoje(p)); });
+    }).catch(function (e) { el('hoje-lista').innerHTML = '<div class="vazio">' + e.message + '</div>'; });
+  }
+  el('hoje-data').addEventListener('change', carregaHoje);
+
+  function cartaoHoje(p) {
+    var resolvido = p.compareceu !== null && p.compareceu !== undefined;
+    var w = document.createElement('div');
+    w.className = 'hoje-card' + (resolvido ? ' pronto' : '');
+
+    var topo = '<div class="hoje-top">' +
+      '<div class="pini" style="background:' + corDoNome(p.nome) + '">' + iniciais(p.nome) + '</div>' +
+      '<div class="pdados"><div class="pnome">' + esc(p.nome) + '</div>' +
+      '<div class="pmeta">' + (p.telefone ? esc(p.telefone) + ' · ' : '') +
+      (ROTULO_ORIGEM[p.origem] || p.origem) +
+      (p.procedimento_interesse ? ' · ' + esc(p.procedimento_interesse) : '') + '</div></div>' +
+      '<span class="tag tag-' + p.status + '">' + (ROTULO_STATUS[p.status] || p.status) + '</span></div>';
+
+    var corpo;
+    if (resolvido) {
+      corpo = '<div class="pmeta" style="font-size:12px">' +
+        (p.fechou ? 'Fechou ' + (p.procedimento_fechado ? esc(p.procedimento_fechado) + ' por ' : '') + BRL.format(p.valor || 0)
+          : p.compareceu ? 'Compareceu e não fechou' : 'Faltou') +
+        ' · <b style="text-decoration:underline;cursor:pointer" data-refazer>refazer</b></div>';
+    } else {
+      corpo = '<div class="acoes">' +
+        '<button class="acao ok" data-acao="compareceu">Compareceu</button>' +
+        '<button class="acao ruim" data-acao="faltou">Faltou</button>' +
+        '<button class="acao forte" data-acao="fechou">Fechou o procedimento</button>' +
+        '<button class="acao" data-acao="nao_fechou" style="grid-column:span 2">Veio e não fechou</button>' +
+        '</div>';
+    }
+    w.innerHTML = topo + corpo;
+
+    w.querySelectorAll('[data-acao]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var acao = b.dataset.acao;
+        if (acao === 'fechou') return modalFechou(p);
+        aplicaAcao(p.id, { acao: acao });
+      });
+    });
+    var rf = w.querySelector('[data-refazer]');
+    if (rf) rf.addEventListener('click', function () { aplicaAcao(p.id, { acao: 'compareceu' }, true); });
+    return w;
+  }
+
+  function aplicaAcao(id, corpo, silencioso) {
+    api('/pacientes/' + id + '/acao', { method: 'POST', body: corpo })
+      .then(function () {
+        if (!silencioso) toast('Atualizado');
+        carregaHoje();
+        carregaPainel();
+      })
+      .catch(function (e) { toast(e.message, true); });
+  }
+
+  function modalFechou(p) {
+    abreModal(
+      '<div class="modal-h"><h3>' + esc(p.nome) + ' fechou</h3>' +
+      '<button class="ico" data-fechar><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>' +
+      '<div class="form-g">' +
+      '<div class="campo"><label for="m-valor">Valor fechado (R$)</label>' +
+      '<input type="number" id="m-valor" step="0.01" min="0" inputmode="decimal" placeholder="8000"></div>' +
+      '<div class="campo"><label for="m-proc">Procedimento</label>' +
+      '<input type="text" id="m-proc" placeholder="Full face, preenchimento labial..." value="' +
+      esc(p.procedimento_interesse || '') + '"></div></div>' +
+      '<button class="btn-full" id="m-ok">Confirmar fechamento</button>'
+    );
+    el('m-valor').focus();
+    el('modal-cx').querySelector('[data-fechar]').addEventListener('click', fechaModal);
+    el('m-ok').addEventListener('click', function () {
+      var v = parseFloat(el('m-valor').value);
+      if (!isFinite(v) || v <= 0) return toast('Informe o valor fechado', true);
+      fechaModal();
+      aplicaAcao(p.id, { acao: 'fechou', valor: v, procedimento_fechado: el('m-proc').value });
+    });
+  }
+
+  /* ================= PACIENTES ================= */
+  var tBusca;
+  function carregaPacientes() {
+    var qs = [];
+    if (el('busca').value.trim()) qs.push('busca=' + encodeURIComponent(el('busca').value.trim()));
+    if (el('f-status').value) qs.push('status=' + el('f-status').value);
+    if (el('f-origem').value) qs.push('origem=' + el('f-origem').value);
+    el('plista').innerHTML = '<div class="carregando">Carregando...</div>';
+    api('/pacientes' + (qs.length ? '?' + qs.join('&') : '')).then(function (r) {
+      var alvo = el('plista');
+      if (!r.pacientes.length) {
+        alvo.innerHTML = '<div class="vazio"><b>Nenhum paciente aqui</b>' +
+          (el('busca').value || el('f-status').value || el('f-origem').value
+            ? 'Tente limpar a busca ou os filtros.'
+            : 'Toque em "Novo lead" para cadastrar o primeiro.') + '</div>';
+        return;
+      }
+      alvo.innerHTML = '';
+      r.pacientes.forEach(function (p) { alvo.appendChild(itemPaciente(p)); });
+    }).catch(function (e) { el('plista').innerHTML = '<div class="vazio">' + e.message + '</div>'; });
+  }
+
+  function itemPaciente(p) {
+    var b = document.createElement('button');
+    b.className = 'pitem';
+    b.innerHTML = '<div class="pini" style="background:' + corDoNome(p.nome) + '">' + iniciais(p.nome) + '</div>' +
+      '<div class="pdados"><div class="pnome">' + esc(p.nome) + '</div>' +
+      '<div class="pmeta">' + (ROTULO_ORIGEM[p.origem] || p.origem) + ' · contato ' + dataCurta(p.data_contato) +
+      (p.data_consulta ? ' · consulta ' + dataCurta(p.data_consulta) : '') + '</div></div>' +
+      '<div class="pdir"><span class="tag tag-' + p.status + '">' + (ROTULO_STATUS[p.status] || p.status) + '</span>' +
+      (p.fechou && p.valor ? '<span class="pvalor">' + BRL.format(p.valor) + '</span>' : '') + '</div>';
+    b.addEventListener('click', function () { modalPaciente(p); });
+    return b;
+  }
+
+  function opcoes(mapa, atual) {
+    return Object.keys(mapa).map(function (k) {
+      return '<option value="' + k + '"' + (k === atual ? ' selected' : '') + '>' + mapa[k] + '</option>';
+    }).join('');
+  }
+
+  function modalPaciente(p) {
+    var novo = !p;
+    p = p || { origem: 'trafego', data_contato: hojeISO };
+    abreModal(
+      '<div class="modal-h"><h3>' + (novo ? 'Novo lead' : esc(p.nome)) + '</h3>' +
+      '<button class="ico" data-fechar><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>' +
+      '<div class="form-g">' +
+        '<div class="campo"><label for="f-nome">Nome *</label><input type="text" id="f-nome" value="' + esc(p.nome || '') + '" autocomplete="off"></div>' +
+        '<div class="form-2">' +
+          '<div class="campo"><label for="f-tel">Telefone</label><input type="tel" id="f-tel" inputmode="tel" value="' + esc(p.telefone || '') + '"></div>' +
+          '<div class="campo"><label for="f-org">Origem *</label><select id="f-org">' + opcoes(ROTULO_ORIGEM, p.origem) + '</select></div>' +
+        '</div>' +
+        '<div class="campo"><label for="f-pi">Procedimento de interesse</label><input type="text" id="f-pi" value="' + esc(p.procedimento_interesse || '') + '"></div>' +
+        (novo ? '' :
+        '<div class="form-2">' +
+          '<div class="campo"><label for="f-dc">Data do contato</label><input type="date" id="f-dc" value="' + (p.data_contato || '') + '"></div>' +
+          '<div class="campo"><label for="f-cons">Data da consulta</label><input type="date" id="f-cons" value="' + (p.data_consulta || '') + '"></div>' +
+        '</div>' +
+        '<div class="form-2">' +
+          '<div class="campo"><label for="f-pf">Procedimento fechado</label><input type="text" id="f-pf" value="' + esc(p.procedimento_fechado || '') + '"></div>' +
+          '<div class="campo"><label for="f-val">Valor (R$)</label><input type="number" id="f-val" step="0.01" min="0" inputmode="decimal" value="' + (p.valor === null || p.valor === undefined ? '' : p.valor) + '"></div>' +
+        '</div>' +
+        '<div class="campo"><label for="f-ret">Retorno marcado para</label><input type="date" id="f-ret" value="' + (p.data_retorno || '') + '"></div>' +
+        '<div class="campo"><label for="f-obs">Observação</label><textarea id="f-obs">' + esc(p.observacao || '') + '</textarea></div>') +
+      '</div>' +
+      (novo ? '' : '<p class="note" style="margin-top:0;border:none;padding-top:0">Compareceu e fechou se marcam na aba Hoje, com um toque.</p>') +
+      '<button class="btn-full" id="f-ok">' + (novo ? 'Cadastrar lead' : 'Salvar alterações') + '</button>'
+    );
+    el('f-nome').focus();
+    el('modal-cx').querySelector('[data-fechar]').addEventListener('click', fechaModal);
+
+    el('f-ok').addEventListener('click', function () {
+      var corpo = {
+        nome: el('f-nome').value,
+        telefone: el('f-tel').value,
+        origem: el('f-org').value,
+        procedimento_interesse: el('f-pi').value
+      };
+      if (!corpo.nome.trim()) return toast('O nome é obrigatório', true);
+      if (!novo) {
+        corpo.data_contato = el('f-dc').value || undefined;
+        corpo.data_consulta = el('f-cons').value || null;
+        corpo.data_retorno = el('f-ret').value || null;
+        corpo.procedimento_fechado = el('f-pf').value;
+        corpo.observacao = el('f-obs').value;
+        var v = el('f-val').value;
+        corpo.valor = v === '' ? null : v;
+      }
+      var req = novo
+        ? api('/pacientes', { method: 'POST', body: corpo })
+        : api('/pacientes/' + p.id, { method: 'PATCH', body: corpo });
+
+      el('f-ok').disabled = true;
+      req.then(function () {
+        fechaModal();
+        toast(novo ? 'Lead cadastrado' : 'Paciente atualizado');
+        carregaPacientes();
+        carregaPainel();
+      }).catch(function (e) {
+        el('f-ok').disabled = false;
+        toast(e.message, true);
+      });
+    });
+  }
+
+  el('b-novo').addEventListener('click', function () { modalPaciente(null); });
+  el('busca').addEventListener('input', function () {
+    clearTimeout(tBusca);
+    tBusca = setTimeout(carregaPacientes, 320);
+  });
+  el('f-status').addEventListener('change', carregaPacientes);
+  el('f-origem').addEventListener('change', carregaPacientes);
+  el('b-csv').addEventListener('click', function () { location.href = '/api/csv'; });
+
+  /* ================= DIA ================= */
+  function carregaDias() {
+    if (!el('d-data').value) el('d-data').value = P ? P.ontem : hojeISO;
+    preencheDia();
+    api('/dias').then(function (r) {
+      var alvo = el('dlista');
+      if (!r.dias.length) {
+        alvo.innerHTML = '<div class="vazio"><b>Nenhum dia lançado</b>Comece pelo dia de ontem.</div>';
+        return;
+      }
+      alvo.innerHTML = '';
+      r.dias.forEach(function (d) {
+        var cpl = d.leads_meta > 0 ? d.investimento / d.leads_meta : null;
+        var b = document.createElement('button');
+        b.className = 'pitem';
+        b.innerHTML = '<div class="pini" style="background:#6366F1">' + d.data.slice(8, 10) + '</div>' +
+          '<div class="pdados"><div class="pnome">' + dataCurta(d.data) + '</div>' +
+          '<div class="pmeta">' + d.leads_meta + ' leads · CPL ' + (cpl === null ? '—' : BRL2.format(cpl)) + '</div></div>' +
+          '<div class="pdir"><span class="pvalor">' + BRL.format(d.investimento) + '</span></div>';
+        b.addEventListener('click', function () {
+          el('d-data').value = d.data;
+          el('d-inv').value = d.investimento;
+          el('d-leads').value = d.leads_meta;
+          el('d-nota').textContent = 'Editando o dia ' + dataCurta(d.data) + '.';
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        alvo.appendChild(b);
+      });
+    }).catch(function (e) { el('dlista').innerHTML = '<div class="vazio">' + e.message + '</div>'; });
+  }
+
+  function preencheDia() {
+    var data = el('d-data').value;
+    if (!data) return;
+    api('/dias?de=' + data + '&ate=' + data).then(function (r) {
+      var d = r.dias[0];
+      el('d-inv').value = d ? d.investimento : '';
+      el('d-leads').value = d ? d.leads_meta : '';
+      el('d-nota').textContent = d
+        ? 'Este dia já tem lançamento. Salvar substitui os valores.'
+        : 'Este dia ainda não foi lançado.';
+    }).catch(function () {});
+  }
+  el('d-data').addEventListener('change', preencheDia);
+
+  el('b-salvar-dia').addEventListener('click', function () {
+    var data = el('d-data').value;
+    if (!data) return toast('Escolha a data', true);
+    var b = el('b-salvar-dia');
+    b.disabled = true;
+    api('/dias/' + data, {
+      method: 'PUT',
+      body: { investimento: el('d-inv').value || 0, leads_meta: el('d-leads').value || 0 }
+    }).then(function () {
+      toast('Dia ' + dataCurta(data) + ' salvo');
+      b.disabled = false;
+      carregaDias();
+      carregaPainel();
+    }).catch(function (e) { b.disabled = false; toast(e.message, true); });
+  });
+
+  /* ================= topo ================= */
+  el('b-sair').addEventListener('click', function () {
+    api('/logout', { method: 'POST' }).then(function () { location.href = '/login.html'; })
+      .catch(function () { location.href = '/login.html'; });
+  });
+
+  el('b-copy').addEventListener('click', function () {
+    if (!P) return;
+    var m = P.periodos.mes, o = P.periodos.ontem, meta = P.meta;
+    var p = hojeISO.split('-');
+    var t = 'METAS ' + MESES[Number(p[1]) - 1].toUpperCase() + ' ' + p[0] + '\n' +
+      'Meta: ' + BRL.format(meta.meta) + '\n' +
+      'Faturado: ' + BRL.format(meta.faturado) + ' (' + N0.format(Math.round(meta.pc || 0)) + '% da meta)\n' +
+      'Falta: ' + BRL.format(meta.falta) + ' em ' + meta.dias_restantes + ' dias\n\n' +
+      'MÊS\n' +
+      'Leads: ' + m.leads + ' · Agendados: ' + m.agendados + ' · Compareceram: ' + m.compareceram + ' · Fecharam: ' + m.fecharam + '\n' +
+      'Agendamento: ' + pctTxt(m.taxa_agendamento) + ' · Comparecimento: ' + pctTxt(m.taxa_comparecimento) +
+      ' · Fechamento: ' + pctTxt(m.taxa_fechamento) + '\n' +
+      'Ticket: ' + dinTxt(m.ticket_medio) + ' · CPL: ' + (m.cpl ? BRL2.format(m.cpl) : '—') +
+      ' · CAC: ' + dinTxt(m.cac) + '\n' +
+      'Investido: ' + BRL.format(m.investimento) + ' · Retorno: ' + (m.retorno_trafego ? N1.format(m.retorno_trafego) + 'x' : '—') + '\n\n' +
+      'ONTEM (' + dataCurta(P.ontem) + ')\n' +
+      'Leads: ' + o.leads + ' · Agendados: ' + o.agendados + ' · Consultas: ' + o.consultas +
+      ' · Fecharam: ' + o.fecharam + ' (' + BRL.format(o.faturamento) + ')';
+
+    function pronto() {
+      el('copy-l').textContent = 'Copiado';
+      setTimeout(function () { el('copy-l').textContent = 'Copiar resumo'; }, 1800);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(pronto).catch(function () { alert(t); });
+    } else alert(t);
+  });
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* ================= start ================= */
+  el('f-status').innerHTML = '<option value="">Todos os status</option>' + opcoes(ROTULO_STATUS, null);
+  el('f-origem').innerHTML = '<option value="">Todas as origens</option>' + opcoes(ROTULO_ORIGEM, null);
+
+  montaNav();
+  vaPara('painel');
+  carregaSim();
+  carregaPainel().catch(function (e) {
+    toast(e.message, true);
+  });
+
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js').catch(function () {});
+    });
+  }
+})();

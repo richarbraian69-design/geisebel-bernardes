@@ -1,14 +1,18 @@
-/* Service worker do painel de metas.
-   Navegacao: rede primeiro (para a versao nova chegar), cache como reserva.
-   Resto: cache primeiro, atualizando por tras. */
+/* Service worker do painel.
+   Regras:
+   - /api/ nunca entra em cache (dado de paciente e numero do dia precisam ser atuais)
+   - navegacao: rede primeiro, cache so como reserva
+   - estatico do proprio site: cache primeiro, atualizando por tras            */
 
-const VERSION = 'metas-v3';
+const VERSION = 'metas-v4';
 const SHELL   = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 
 const PRECACHE = [
-  '/',
   '/index.html',
+  '/login.html',
+  '/app.js',
+  '/estilo.css',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -34,9 +38,8 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-function isFont(url) {
-  return url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-}
+const ehFonte = (url) =>
+  url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -45,12 +48,12 @@ self.addEventListener('fetch', (event) => {
   let url;
   try { url = new URL(req.url); } catch (e) { return; }
 
-  // Fontes do Google: cache primeiro, para o app abrir certo sem rede.
-  if (isFont(url)) {
+  // Fontes do Google: cache primeiro, para abrir certo sem rede.
+  if (ehFonte(url)) {
     event.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(RUNTIME).then((c) => c.put(req, copy)).catch(() => {});
+        const copia = res.clone();
+        caches.open(RUNTIME).then((c) => c.put(req, copia)).catch(() => {});
         return res;
       }).catch(() => hit))
     );
@@ -59,31 +62,30 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Navegacao: rede primeiro.
+  // API: sempre rede. Nada de numero velho e nada de dado de paciente no cache.
+  if (url.pathname.startsWith('/api/')) return;
+
+  // Navegacao: rede primeiro; offline cai para a casca guardada.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put('/index.html', copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match('/index.html').then((hit) => hit || caches.match('/')))
+      fetch(req).catch(() =>
+        caches.match('/index.html').then((hit) => hit || caches.match('/login.html'))
+      )
     );
     return;
   }
 
-  // Demais arquivos do proprio site: cache primeiro.
+  // Estatico: cache primeiro, revalidando em segundo plano.
   event.respondWith(
     caches.match(req).then((hit) => {
-      const net = fetch(req).then((res) => {
-        if (res && res.status === 200) {
-          const copy = res.clone();
-          caches.open(RUNTIME).then((c) => c.put(req, copy)).catch(() => {});
+      const rede = fetch(req).then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const copia = res.clone();
+          caches.open(RUNTIME).then((c) => c.put(req, copia)).catch(() => {});
         }
         return res;
       }).catch(() => hit);
-      return hit || net;
+      return hit || rede;
     })
   );
 });

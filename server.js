@@ -1,69 +1,70 @@
-const http = require('http');
-const fs = require('fs');
+'use strict';
+
 const path = require('path');
+const express = require('express');
+const { migrar } = require('./src/db');
+const { sincronizarUsuarios, usuarioDaRequisicao } = require('./src/auth');
+const rotas = require('./src/rotas');
 
 const PORT = process.env.PORT || 3000;
-const ROOT = __dirname;
+const PUBLICO = path.join(__dirname, 'public');
 
-const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.css':  'text/css; charset=utf-8',
-  '.js':   'application/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg':  'image/svg+xml',
-  '.png':  'image/png',
-  '.jpg':  'image/jpeg',
-  '.ico':  'image/x-icon',
-  '.woff2':'font/woff2',
-  '.webmanifest': 'application/manifest+json; charset=utf-8'
-};
+const app = express();
+app.set('trust proxy', 1);          // Railway fica atras de proxy: habilita cookie secure
+app.disable('x-powered-by');
+app.use(express.json({ limit: '256kb' }));
 
-const server = http.createServer((req, res) => {
-  let urlPath;
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+
+app.use('/api', rotas);
+
+/* Paginas: o painel exige sessao; o resto e estatico.
+   A checagem aqui so evita mostrar a casca a quem nao entrou. O dado de
+   paciente e barrado na API, que e onde ele de fato sai. */
+const PAGINAS_LIVRES = new Set(['/login.html', '/taxas.html', '/sw.js', '/manifest.webmanifest']);
+
+app.get(['/', '/index.html'], (req, res, next) => {
+  usuarioDaRequisicao(req)
+    .then((u) => (u ? next() : res.redirect('/login.html')))
+    .catch(() => res.redirect('/login.html'));
+});
+
+app.use(express.static(PUBLICO, {
+  extensions: ['html'],
+  setHeaders(res, caminho) {
+    const nome = path.basename(caminho);
+    if (nome === 'sw.js' || nome.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+    else if (caminho.includes(path.sep + 'icons' + path.sep)) res.setHeader('Cache-Control', 'public, max-age=86400');
+    else res.setHeader('Cache-Control', 'no-cache');
+  }
+}));
+
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ erro: 'rota nao encontrada' });
+  if (PAGINAS_LIVRES.has(req.path) || path.extname(req.path)) return res.status(404).send('Not found');
+  res.redirect('/');
+});
+
+app.use((err, req, res, next) => {
+  console.error('Erro nao tratado:', err.message);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ erro: 'falha interna' });
+});
+
+(async () => {
   try {
-    urlPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-  } catch {
-    res.writeHead(400).end('Bad request');
-    return;
+    await migrar();
+    await sincronizarUsuarios();
+  } catch (e) {
+    console.error('Falha ao preparar o banco:', e.message);
+    process.exit(1);
   }
-
-  if (urlPath === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok' }));
-    return;
-  }
-
-  if (urlPath === '/' || urlPath === '') urlPath = '/index.html';
-
-  const filePath = path.join(ROOT, path.normalize(urlPath));
-  if (!filePath.startsWith(ROOT)) {
-    res.writeHead(403).end('Forbidden');
-    return;
-  }
-
-  fs.readFile(filePath, (err, data) => {
-    if (err) {
-      // A missing asset must 404, never be answered with the HTML page:
-      // a service worker or icon served as HTML fails in confusing ways.
-      if (path.extname(filePath)) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Not found');
-        return;
-      }
-      // single-page fallback, only for extension-less routes
-      fs.readFile(path.join(ROOT, 'index.html'), (e2, html) => {
-        if (e2) { res.writeHead(404).end('Not found'); return; }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(html);
-      });
-      return;
-    }
-    const type = TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
-    res.end(data);
-  });
-});
-
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Dashboard de metas rodando na porta ${PORT}`);
-});
+  app.listen(PORT, '0.0.0.0', () => console.log(`Painel de metas na porta ${PORT}`));
+})();
