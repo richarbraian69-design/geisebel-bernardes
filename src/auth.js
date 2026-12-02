@@ -163,8 +163,14 @@ async function login(req, res) {
   const ref = u ? u.senha_hash : '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinv';
   const ok = bcrypt.compareSync(norm(senha).trim(), ref);
   if (!u || !ok) {
+    // Mede a tentativa sem guardar nem imprimir o valor: so o tamanho ja
+    // distingue "digitou sem o acento" de "digitou outra senha".
+    const tent = norm(senha).trim();
     console.warn(`Login recusado para "${String(usuario).trim().toLowerCase()}" `
-      + `(usuario existe: ${u ? 'sim' : 'nao'}).`);
+      + `(usuario existe: ${u ? 'sim' : 'nao'}; `
+      + `tentativa: ${Array.from(tent).length} caracteres, `
+      + `${Buffer.byteLength(tent, 'utf8')} bytes`
+      + `${/[^\x20-\x7E]/.test(tent) ? ', com acento' : ', so ASCII'}).`);
     return res.status(401).json({ erro: 'usuario ou senha incorretos' });
   }
 
