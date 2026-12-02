@@ -53,6 +53,21 @@ async function sincronizarUsuarios() {
     );
   }
   console.log('Usuarios sincronizados:', lista.map((u) => u.login).join(', '));
+
+  /* Diagnostico de codificacao, sem imprimir a senha. Se a variavel chegar
+     com o acento quebrado, o hash sai de bytes diferentes dos que o navegador
+     envia e a senha certa e recusada sem nenhuma pista. Contagem de
+     caracteres e de bytes denuncia isso na hora. */
+  for (const u of lista) {
+    const chars = Array.from(u.senha).length;
+    const bytes = Buffer.byteLength(u.senha, 'utf8');
+    const foraAscii = /[^\x20-\x7E]/.test(u.senha);
+    const suspeito = /[ÃÂ]\s*[\x80-\xBF]|\uFFFD/.test(u.senha);
+    console.log(`  ${u.login}: ${chars} caracteres, ${bytes} bytes`
+      + (foraAscii ? ' [tem acento ou simbolo fora do ASCII]' : '')
+      + (suspeito ? ' [ACENTO CHEGOU QUEBRADO: use uma senha so com letras e numeros simples]' : ''));
+  }
+
   return lista.length;
 }
 
