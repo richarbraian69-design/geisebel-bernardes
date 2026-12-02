@@ -12,6 +12,12 @@ const DIAS_SESSAO = 30;
    A senha e lida do ambiente e guardada no banco so como hash bcrypt.
    Trocar a variavel e reiniciar o servico atualiza a senha.                  */
 
+/* Acento tem duas representacoes em Unicode: "a" + acento combinante (NFD) e o
+   caractere unico (NFC). O mesmo "Trafego" digitado no Railway e no navegador
+   pode virar bytes diferentes, e o bcrypt recusaria a senha certa sem explicar
+   nada. Normalizar os dois lados em NFC fecha esse buraco. */
+const norm = (s) => String(s === null || s === undefined ? '' : s).normalize('NFC');
+
 function parseUsuarios(bruto) {
   const out = [];
   if (!bruto) return out;
@@ -21,7 +27,8 @@ function parseUsuarios(bruto) {
     const i = t.indexOf(':');
     if (i < 1) continue;
     const login = t.slice(0, i).trim().toLowerCase();
-    const senha = t.slice(i + 1);
+    // trim tambem na senha: quebra de linha colada na variavel e erro invisivel
+    const senha = norm(t.slice(i + 1).trim());
     if (!login || !senha) continue;
     out.push({ login, senha });
   }
@@ -139,8 +146,12 @@ async function login(req, res) {
 
   // Compara mesmo sem usuario, para nao revelar quais logins existem.
   const ref = u ? u.senha_hash : '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinv';
-  const ok = bcrypt.compareSync(String(senha), ref);
-  if (!u || !ok) return res.status(401).json({ erro: 'usuario ou senha incorretos' });
+  const ok = bcrypt.compareSync(norm(senha).trim(), ref);
+  if (!u || !ok) {
+    console.warn(`Login recusado para "${String(usuario).trim().toLowerCase()}" `
+      + `(usuario existe: ${u ? 'sim' : 'nao'}).`);
+    return res.status(401).json({ erro: 'usuario ou senha incorretos' });
+  }
 
   await criarSessao(res, u.id, ehSeguro(req));
   res.json({ ok: true, usuario: { login: u.login, nome: u.nome } });
