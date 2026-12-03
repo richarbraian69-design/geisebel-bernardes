@@ -419,8 +419,22 @@ router.get('/resumo', auth.exigeTokenResumo, aw(async (req, res) => {
     meta,
     origens,
     retornos_proximos_7_dias: retornos,
+    definicoes: {
+      taxa_agendamento: 'agendados / leads do periodo (coorte por data de contato)',
+      taxa_comparecimento: 'compareceram / consultas ja resolvidas',
+      taxa_comparecimento_sobre_marcadas: 'compareceram / todas as consultas marcadas no periodo',
+      taxa_fechamento: 'fecharam / compareceram',
+      taxa_fechamento_sobre_consultas: 'fecharam / todas as consultas do periodo',
+      ticket_medio: 'faturamento / fechamentos',
+      cpl: 'investimento / leads do trafego lancados',
+      custo_agendamento: 'investimento / agendamentos de origem trafego',
+      cac: 'investimento / fechamentos de origem trafego',
+      retorno_trafego: 'faturamento de origem trafego / investimento',
+      faturamento: 'soma dos fechamentos; a consulta avulsa fica em faturamento_consultas'
+    },
     observacao: 'A taxa de agendamento e de coorte: leads do periodo que marcaram consulta. '
-      + 'Os dias mais recentes ainda sobem conforme leads antigos agendam.'
+      + 'Os dias mais recentes ainda sobem conforme leads antigos agendam. '
+      + 'Comparecimento e fechamento vem em dois pares: veja definicoes.'
   });
 }));
 

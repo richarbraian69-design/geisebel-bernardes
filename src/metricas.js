@@ -24,7 +24,7 @@ const n = (v) => Number(v || 0);
  * de ontem pode marcar consulta amanha. Por isso o resumo marca 'maturando'.
  */
 async function periodo(de, ate) {
-  const [coorte, agenda, dias] = await Promise.all([
+  const [coorte, agenda, dias, retornos] = await Promise.all([
     q(`SELECT
          COUNT(*)::int                                                               AS leads,
          COUNT(*) FILTER (WHERE origem = 'trafego')::int                             AS leads_trafego,
@@ -48,10 +48,13 @@ async function periodo(de, ate) {
     q(`SELECT COALESCE(SUM(investimento), 0)::float AS investimento,
               COALESCE(SUM(leads_meta), 0)::int     AS leads_trafego_meta,
               COUNT(*)::int                         AS dias_lancados
-       FROM dias WHERE data BETWEEN $1 AND $2`, [de, ate])
+       FROM dias WHERE data BETWEEN $1 AND $2`, [de, ate]),
+
+    q(`SELECT COUNT(*)::int AS retornos_marcados
+       FROM pacientes WHERE data_retorno BETWEEN $1 AND $2`, [de, ate])
   ]);
 
-  const c = coorte.rows[0], a = agenda.rows[0], d = dias.rows[0];
+  const c = coorte.rows[0], a = agenda.rows[0], d = dias.rows[0], r = retornos.rows[0];
   const cfg = await lerConfig();
   const valorConsulta = num(cfg.valor_consulta, 150);
 
@@ -77,6 +80,7 @@ async function periodo(de, ate) {
     fecharam: n(a.fecharam),
     fecharam_trafego: n(a.fecharam_trafego),
     consultas_avulsas: n(a.consultas_avulsas),
+    retornos_marcados: n(r.retornos_marcados),
 
     // dinheiro
     investimento: n(d.investimento),
@@ -85,10 +89,21 @@ async function periodo(de, ate) {
     faturamento_consultas: faturamentoConsultas,
     dias_lancados: n(d.dias_lancados),
 
-    // taxas (null quando nao ha denominador: a tela mostra tracinho, nao zero)
+    /* taxas (null quando nao ha denominador: a tela mostra tracinho, nao zero)
+
+       Comparecimento e fechamento saem em dois pares, porque respondem
+       perguntas diferentes:
+       - sobre resolvidas / sobre quem compareceu: isola a etapa. Consulta
+         ainda sem resultado fica de fora, e quem faltou nao conta como
+         venda perdida na cadeira.
+       - sobre marcadas / sobre consultas: a conta simples de conferir na
+         mao, que fica mais baixa no comeco do mes porque consultas
+         futuras ja estao no denominador. */
     taxa_agendamento:    pct(n(c.agendados), n(c.leads)),
     taxa_comparecimento: pct(n(a.compareceram), n(a.consultas_resolvidas)),
     taxa_fechamento:     pct(n(a.fecharam), n(a.compareceram)),
+    taxa_comparecimento_sobre_marcadas: pct(n(a.compareceram), n(a.consultas)),
+    taxa_fechamento_sobre_consultas:    pct(n(a.fecharam), n(a.consultas)),
     ticket_medio:        div(n(a.faturamento), n(a.fecharam)),
     cpl:                 div(n(d.investimento), n(d.leads_trafego_meta)),
     custo_agendamento:   div(n(d.investimento), n(c.agendados_trafego)),

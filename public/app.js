@@ -368,6 +368,12 @@
         base: m.compareceram + ' de ' + m.consultas_resolvidas + ' consultas' },
       { k: 'Fechamento',         v: m.taxa_fechamento,     meta: mt.fechamento,     tipo: 'pct', maior: true,
         base: m.fecharam + ' de ' + m.compareceram + ' que vieram' },
+      { k: 'Comparecimento s/ marcadas', v: m.taxa_comparecimento_sobre_marcadas, meta: null, tipo: 'pct', maior: true,
+        base: m.compareceram + ' de ' + m.consultas + ' marcadas' },
+      { k: 'Fechamento s/ consultas',    v: m.taxa_fechamento_sobre_consultas,    meta: null, tipo: 'pct', maior: true,
+        base: m.fecharam + ' de ' + m.consultas + ' consultas' },
+      { k: 'Retornos marcados',  v: m.retornos_marcados,   meta: null,              tipo: 'un',  maior: true,
+        base: 'com retorno agendado no periodo' },
       { k: 'Ticket médio',       v: m.ticket_medio,        meta: mt.ticket,         tipo: 'rs',  maior: true,
         base: m.fecharam + ' fechamento' + (m.fecharam === 1 ? '' : 's') },
       { k: 'Custo por lead',     v: m.cpl,                 meta: mt.cpl,            tipo: 'rs',  maior: false,
@@ -385,6 +391,7 @@
       var txt = it.v === null || it.v === undefined ? '—'
         : it.tipo === 'pct' ? N1.format(it.v) + '%'
         : it.tipo === 'rs' ? BRL.format(it.v)
+        : it.tipo === 'un' ? N0.format(it.v)
         : N1.format(it.v) + 'x';
 
       // A cor diz se está bom; a seta diz para que lado saiu da meta.
