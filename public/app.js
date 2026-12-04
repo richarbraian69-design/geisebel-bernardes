@@ -120,13 +120,14 @@
 
   /* ================= navegação ================= */
   var ABAS = [
-    { id: 'painel',    nome: 'Painel',    icone: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z' },
     { id: 'hoje',      nome: 'Hoje',      icone: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2' },
     { id: 'pacientes', nome: 'Pacientes', icone: 'M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0' },
     { id: 'retornos',  nome: 'Retornos',  icone: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2' },
-    { id: 'dia',       nome: 'Dia',       icone: 'M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z' }
+    { id: 'painel',    nome: 'Painel',    icone: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z' },
+    { id: 'dia',       nome: 'Dia',       icone: 'M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z' },
+    { id: 'metas',     nome: 'Metas',     icone: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2' }
   ];
-  var abaAtual = 'painel';
+  var abaAtual = 'hoje';
 
   function montaNav() {
     var topo = el('nav'), rodape = el('navmob');
@@ -310,12 +311,13 @@
     el('hdr-meta').textContent = BRL.format(META);
 
     /* --- alerta do dia anterior --- */
-    var al = el('alerta-dia');
+    // Os avisos do dia agora ficam no topo da Hoje; o Painel fica só com os números.
+    var al = el('alerta-dia') || document.createElement('div');
     if (!P.ontem_preenchido.dia_lancado) {
       al.innerHTML = '<div class="aviso"><span class="ai">📌</span><div>O dia ' + dataCurta(P.ontem) +
         ' ainda não teve investimento e leads lançados. Sem isso, CPL, custo por agendamento e CAC ficam sem base.' +
         ' <b style="text-decoration:underline;cursor:pointer" id="ir-dia">Lançar agora</b></div></div>';
-      var b = el('ir-dia');
+      var b = al.querySelector('#ir-dia');
       if (b) b.addEventListener('click', function () { vaPara('dia'); el('d-data').value = P.ontem; });
     } else al.innerHTML = '';
 
@@ -325,13 +327,13 @@
         ' consulta' + (sr.total === 1 ? '' : 's') + ' dos últimos 30 dias ainda sem Veio ou Faltou (a mais antiga em ' +
         dataCurta(sr.mais_antiga) + '). Sem isso o comparecimento não é medido. ' +
         '<b style="text-decoration:underline;cursor:pointer" id="ir-pend">Marcar agora</b></div></div>');
-      el('ir-pend').addEventListener('click', function () { el('hoje-data').value = sr.mais_antiga; vaPara('hoje'); });
+      al.querySelector('#ir-pend').addEventListener('click', function () { el('hoje-data').value = sr.mais_antiga; vaPara('hoje'); });
     }
     if (P.follow_ups_pendentes > 0) {
       al.insertAdjacentHTML('beforeend', '<div class="aviso neutro"><span class="ai">💬</span><div>' + P.follow_ups_pendentes +
         ' follow-up' + (P.follow_ups_pendentes === 1 ? '' : 's') + ' de orçamento para hoje. ' +
         '<b style="text-decoration:underline;cursor:pointer" id="ir-fu">Ver na aba Hoje</b></div></div>');
-      el('ir-fu').addEventListener('click', function () { el('hoje-data').value = hojeISO; vaPara('hoje'); });
+      al.querySelector('#ir-fu').addEventListener('click', function () { el('hoje-data').value = hojeISO; vaPara('hoje'); });
     }
 
     /* --- orb e projeção --- */
@@ -428,6 +430,9 @@
         base: dinTxt(m.faturamento_trafego) + ' sobre o investido' }
     ];
 
+    var PRINCIPAIS = ['Lead → agendamento', 'Comparecimento', 'Fechamento', 'Ticket médio', 'Custo por lead', 'CAC'];
+    if (!taxasTodas) itens = itens.filter(function (it) { return PRINCIPAIS.indexOf(it.k) >= 0; });
+    el('tx-todas').textContent = taxasTodas ? 'Mostrar só as principais' : 'Ver todas as taxas';
     var alvo = el('taxas'); alvo.innerHTML = '';
     itens.forEach(function (it) {
       var txt = it.v === null || it.v === undefined ? '—'
@@ -467,7 +472,9 @@
       alvo.appendChild(aviso);
     }
   }
+  var taxasTodas = false;
   el('tx-periodo').addEventListener('change', renderTaxas);
+  el('tx-todas').addEventListener('click', function () { taxasTodas = !taxasTodas; renderTaxas(); });
 
   /* ---- funil ---- */
   function renderFunil() {
@@ -515,16 +522,36 @@
     alvo.innerHTML = h;
   }
 
-  /* ---- vendido x recebido ---- */
+  /* ---- o mês em números ---- */
   function renderVendidoRecebido() {
-    var m = P.periodos.mes, s7 = P.periodos.sete_dias;
-    el('vr-vend').innerHTML = '<em>R$ </em>' + N0.format(Math.round(m.vendido));
-    el('vr-vend-d').textContent = m.vendas + ' venda' + (m.vendas === 1 ? '' : 's');
+    var m = P.periodos.mes, mt = P.meta;
+    var p = hojeISO.split('-');
+    el('t-resumo').textContent = MESES[Number(p[1]) - 1] + ' em números';
+    var pc = mt.meta > 0 ? mt.faturado / mt.meta * 100 : 0;
+    var esperado = DIAHOJE / NDIAS * 100;     // onde o mês deveria estar hoje, em linha reta
+    el('mb-vend').textContent = BRL.format(mt.faturado);
+    el('mb-meta').textContent = BRL.format(mt.meta);
+    el('mb-pc').textContent = N0.format(Math.round(pc)) + '%';
+    var fill = el('mb-fill');
+    fill.style.width = Math.min(100, pc) + '%';
+    fill.classList.toggle('atras', pc < esperado);
+    el('mb-hoje').style.left = Math.min(100, esperado) + '%';
+    el('mb-sub').textContent = mt.falta <= 0 ? 'Meta batida.'
+      : 'Faltam ' + BRL.format(mt.falta) + ' em ' + mt.dias_restantes + ' dia' + (mt.dias_restantes === 1 ? '' : 's') +
+        ': ' + BRL.format(mt.por_dia || 0) + ' por dia, ou cerca de ' + mt.procedimentos_restantes +
+        ' procedimento' + (mt.procedimentos_restantes === 1 ? '' : 's') + '. ' +
+        (pc < esperado ? 'Abaixo do ritmo (a linha marca onde o mês deveria estar hoje).' : 'No ritmo.');
+
     el('vr-rec').innerHTML = '<em>R$ </em>' + N0.format(Math.round(m.recebido));
     el('vr-rec-d').textContent = m.recebimentos + ' entrada' + (m.recebimentos === 1 ? '' : 's');
+    el('rs-leads').textContent = N0.format(m.leads);
+    el('rs-leads-d').textContent = m.agendados + ' agendaram (' + pctTxt(m.taxa_agendamento) + ')';
+    el('rs-vieram').textContent = N0.format(m.compareceram);
+    el('rs-vieram-d').textContent = 'de ' + m.consultas_resolvidas + ' consultas (' + pctTxt(m.taxa_comparecimento) + ')';
+    el('rs-fech').textContent = N0.format(m.fecharam);
+    el('rs-fech-d').textContent = 'de ' + m.compareceram + ' que vieram (' + pctTxt(m.taxa_fechamento) + ')';
     el('vr-tk').innerHTML = m.ticket_medio === null ? '—' : '<em>R$ </em>' + N0.format(Math.round(m.ticket_medio));
-    el('vr-7').innerHTML = '<em>R$ </em>' + N0.format(Math.round(s7.vendido));
-    el('vr-7-d').textContent = 'vendido · ' + BRL.format(s7.recebido) + ' recebido';
+    el('vr-vend-d').textContent = m.vendas + ' venda' + (m.vendas === 1 ? '' : 's') + ' no mês';
   }
   el('b-receb').addEventListener('click', function () { modalRecebimento(null); });
 
@@ -779,6 +806,39 @@
   }
 
   /* ================= HOJE ================= */
+  /** Topo da Hoje: o que falta fazer, cada item leva direto para onde resolve. */
+  function renderPendencias(followUps) {
+    var alvo = el('hoje-pend');
+    if (!P) { alvo.innerHTML = ''; return; }
+    var itens = [];
+    var sr = P.consultas_sem_resultado;
+    if (sr && sr.total > 0) itens.push({ n: sr.total, t: 'consulta' + (sr.total === 1 ? '' : 's') + ' passada' + (sr.total === 1 ? '' : 's') + ' sem Veio/Faltou',
+      ir: function () { el('hoje-data').value = sr.mais_antiga; carregaHoje(); } });
+    if (followUps && followUps.length) itens.push({ n: followUps.length, t: 'follow-up' + (followUps.length === 1 ? '' : 's') + ' de orçamento',
+      ir: function () { el('fu-lista').scrollIntoView({ behavior: 'smooth' }); } });
+    if (RET_ATRASADOS > 0) itens.push({ n: RET_ATRASADOS, t: 'retorno' + (RET_ATRASADOS === 1 ? '' : 's') + ' para chamar', ir: function () { vaPara('retornos'); } });
+    if (!P.ontem_preenchido.dia_lancado) itens.push({ n: '', t: 'Lançar investimento e leads de ' + dataCurta(P.ontem),
+      ir: function () { vaPara('dia'); el('d-data').value = P.ontem; preencheDia(); } });
+    alvo.innerHTML = '';
+    var box = document.createElement('div');
+    box.className = 'pend';
+    if (!itens.length) box.innerHTML = '<button class="ok" type="button">Tudo em dia</button>';
+    itens.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.innerHTML = (it.n !== '' ? '<b>' + it.n + '</b>' : '') + '<span>' + it.t + '</span>';
+      b.addEventListener('click', it.ir);
+      box.appendChild(b);
+    });
+    alvo.appendChild(box);
+  }
+  var RET_ATRASADOS = 0;
+  function contaRetornos() {
+    return api('/retornos').then(function (r) {
+      RET_ATRASADOS = r.retornos.filter(function (x) { return x.data_retorno <= r.hoje; }).length;
+    }).catch(function () {});
+  }
+
   function carregaHoje() {
     var data = el('hoje-data').value || hojeISO;
     el('hoje-data').value = data;
@@ -802,6 +862,7 @@
         c.forEach(function (p) { alvo.appendChild(cartaoHoje(p)); });
       }
       renderFollowUps(r.follow_ups);
+      renderPendencias(r.follow_ups);
     }).catch(function (e) { el('hoje-lista').innerHTML = '<div class="vazio">' + esc(e.message) + '</div>'; });
   }
   el('hoje-data').addEventListener('change', carregaHoje);
@@ -1284,6 +1345,7 @@
   }
 
   el('b-novo').addEventListener('click', modalNovoLead);
+  el('b-novo-hoje').addEventListener('click', modalNovoLead);
   el('busca').addEventListener('input', function () {
     clearTimeout(tBusca);
     tBusca = setTimeout(carregaPacientes, 320);
@@ -1491,9 +1553,9 @@
 
   montaNav();
   carregaCatalogo();
-  vaPara('painel');
   carregaSim();
-  carregaPainel().catch(function (e) {
+  ABAS.forEach(function (a) { var v = el('v-' + a.id); if (v) v.classList.toggle('on', a.id === 'hoje'); });
+  Promise.all([carregaPainel(), contaRetornos()]).then(function () { vaPara('hoje'); }).catch(function (e) {
     toast(e.message, true);
   });
 

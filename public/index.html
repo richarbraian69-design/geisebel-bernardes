@@ -18,18 +18,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/estilo.css">
+<link rel="stylesheet" href="/estilo.css?v=6">
 </head>
 <body>
 <div class="shell">
 
   <nav class="rail" aria-label="Navegação">
     <div class="logo"><svg viewBox="0 0 24 24"><path d="M4 19V10M10 19V5M16 19v-6M22 19H2"/></svg></div>
-    <button class="rail-b on" data-ir="painel" title="Painel"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></button>
-    <button class="rail-b" data-ir="hoje" title="Hoje"><svg viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"/></svg></button>
+    <button class="rail-b on" data-ir="hoje" title="Hoje"><svg viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"/></svg></button>
     <button class="rail-b" data-ir="pacientes" title="Pacientes"><svg viewBox="0 0 24 24"><path d="M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M22 20v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></button>
     <button class="rail-b" data-ir="retornos" title="Retornos"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button>
+    <button class="rail-b" data-ir="painel" title="Painel"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></button>
     <button class="rail-b" data-ir="dia" title="Dia"><svg viewBox="0 0 24 24"><path d="M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z"/></svg></button>
+    <button class="rail-b" data-ir="metas" title="Metas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></button>
     <div class="rail-sp"></div>
     <button class="rail-b" id="b-sair" title="Sair"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
   </nav>
@@ -54,9 +55,76 @@
     <div class="body">
 
       <!-- ===================== PAINEL ===================== -->
-      <section class="view on" id="v-painel">
+      <section class="view" id="v-painel">
 
-        <div class="c12" id="alerta-dia"></div>
+        <!-- resumo do mês -->
+        <section class="card c12">
+          <div class="card-h"><h2 id="t-resumo">O mês em números</h2><div class="sp"></div>
+            <button class="btn" id="b-receb"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Recebimento</button></div>
+          <div class="meta-bar"><div class="meta-txt"><b id="mb-vend">R$ 0</b> vendidos de <span id="mb-meta">R$ 0</span><span class="sp"></span><b id="mb-pc">0%</b></div>
+            <div class="meta-trilho"><i id="mb-fill"></i><span class="meta-hoje" id="mb-hoje"></span></div>
+            <div class="meta-sub" id="mb-sub">—</div></div>
+          <div class="stats grandes">
+            <div class="stat"><div class="k">Recebido</div><div class="v" id="vr-rec">—</div><div class="d" id="vr-rec-d">—</div></div>
+            <div class="stat"><div class="k">Leads</div><div class="v" id="rs-leads">—</div><div class="d" id="rs-leads-d">—</div></div>
+            <div class="stat"><div class="k">Vieram</div><div class="v" id="rs-vieram">—</div><div class="d" id="rs-vieram-d">—</div></div>
+            <div class="stat"><div class="k">Fecharam</div><div class="v" id="rs-fech">—</div><div class="d" id="rs-fech-d">—</div></div>
+            <div class="stat"><div class="k">Ticket médio</div><div class="v" id="vr-tk">—</div><div class="d" id="vr-vend-d">—</div></div>
+          </div>
+        </section>
+
+        <!-- taxas medidas -->
+        <section class="card c8">
+          <div class="card-h"><h3>Taxas</h3><div class="sp"></div>
+            <span class="btn" style="display:none" id="tx-periodo-l">Ontem</span></div>
+          <p class="lead">Verde bateu a meta, vermelho ficou abaixo.</p>
+          <div class="barra" style="margin:-8px 0 12px">
+            <select class="filtro" id="tx-periodo">
+              <option value="ontem">Ontem</option>
+              <option value="sete_dias" selected>Últimos 7 dias</option>
+              <option value="mes">Mês inteiro</option>
+            </select>
+          </div>
+          <div class="taxas" id="taxas"></div>
+          <button class="link-btn" id="tx-todas">Ver todas as taxas</button>
+        </section>
+
+        <!-- funil do mês -->
+        <section class="card c4">
+          <div class="card-h"><h3>Funil do mês</h3></div>
+          <p class="lead">Quantas pessoas chegaram em cada etapa, do primeiro contato ao procedimento fechado.</p>
+          <div class="funil" id="funil"></div>
+        </section>
+
+        <!-- faturamento por origem -->
+        <section class="card c12">
+          <div class="card-h"><h3>Por origem</h3></div>
+          <p class="lead">O funil do mês de cada origem e quanto custou cada etapa do Anúncio Meta.</p>
+          <div id="origens"></div>
+        </section>
+
+        <!-- mês a mês -->
+        <section class="card c4">
+          <div class="card-h"><h3>Mês a mês</h3></div>
+          <p class="lead">Faturamento fechado por mês, direto dos lançamentos.</p>
+          <div class="chart" id="chart"></div>
+          <p class="note" id="chart-note"></p>
+        </section>
+
+        <!-- anotação -->
+        <section class="card c8">
+          <div class="card-h"><h3>Anotação do mês</h3></div>
+          <div class="nbox">
+            <textarea id="nota" maxlength="300" placeholder="O que vocês combinaram neste mês (fica salvo para todo mundo)"></textarea>
+            <div class="nf"><span id="nc">0/300</span></div>
+          </div>
+        </section>
+
+      </section>
+
+      <!-- ===================== METAS (planejamento) ===================== -->
+      <section class="view" id="v-metas">
+        <div class="c12"><p class="lead" style="margin:0 4px 4px">Planejamento do mês: quanto precisa entrar para bater a meta e o simulador. Para o dia a dia, use Hoje e Painel.</p></div>
 
         <!-- ritmo do mês -->
         <section class="card c12">
@@ -80,21 +148,6 @@
           </div>
         </section>
 
-        <!-- taxas medidas -->
-        <section class="card c8">
-          <div class="card-h"><h3>Taxas de verdade</h3><div class="sp"></div>
-            <span class="btn" style="cursor:default" id="tx-periodo-l">Ontem</span></div>
-          <p class="lead">O que os lançamentos mostram, comparado com a meta de cada taxa. Verde passou, vermelho ficou abaixo.</p>
-          <div class="barra" style="margin-bottom:12px">
-            <select class="filtro" id="tx-periodo">
-              <option value="ontem">Ontem</option>
-              <option value="sete_dias" selected>Últimos 7 dias</option>
-              <option value="mes">Mês inteiro</option>
-            </select>
-          </div>
-          <div class="taxas" id="taxas"></div>
-        </section>
-
         <!-- projeção -->
         <section class="card c4">
           <div class="orb-wrap">
@@ -105,22 +158,8 @@
           </div>
         </section>
 
-        <!-- funil do mês -->
-        <section class="card c4">
-          <div class="card-h"><h3>Funil do mês</h3></div>
-          <p class="lead">Quantas pessoas chegaram em cada etapa, do primeiro contato ao procedimento fechado.</p>
-          <div class="funil" id="funil"></div>
-        </section>
-
-        <!-- faturamento por origem -->
-        <section class="card c4">
-          <div class="card-h"><h3>Por origem</h3></div>
-          <p class="lead">O funil do mês de cada origem e quanto custou cada etapa do Anúncio Meta.</p>
-          <div id="origens"></div>
-        </section>
-
         <!-- onde estamos -->
-        <section class="card c4">
+        <section class="card c8">
           <div class="card-h"><h3>Onde estamos</h3></div>
           <p class="lead">Direto dos lançamentos.</p>
           <div class="stats">
@@ -210,43 +249,15 @@
           </div>
         </section>
 
-        <!-- mês a mês -->
-        <section class="card c4">
-          <div class="card-h"><h3>Mês a mês</h3></div>
-          <p class="lead">Faturamento fechado por mês, direto dos lançamentos.</p>
-          <div class="chart" id="chart"></div>
-          <p class="note" id="chart-note"></p>
-        </section>
-
-        <!-- vendido x recebido -->
-        <section class="card c8">
-          <div class="card-h"><h3>Vendido x recebido</h3><div class="sp"></div>
-            <button class="btn" id="b-receb"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Lançar recebimento</button></div>
-          <p class="lead">Vendido conta na data em que a paciente fechou; recebido, na data em que o dinheiro entrou. A meta mede o vendido.</p>
-          <div class="stats">
-            <div class="stat"><div class="k">Vendido no mês</div><div class="v" id="vr-vend">—</div><div class="d" id="vr-vend-d">—</div></div>
-            <div class="stat"><div class="k">Recebido no mês</div><div class="v" id="vr-rec">—</div><div class="d" id="vr-rec-d">—</div></div>
-            <div class="stat"><div class="k">Ticket médio</div><div class="v" id="vr-tk">—</div><div class="d">vendido ÷ vendas</div></div>
-            <div class="stat"><div class="k">Últimos 7 dias</div><div class="v" id="vr-7">—</div><div class="d" id="vr-7-d">—</div></div>
-          </div>
-        </section>
-
-        <!-- anotação -->
-        <section class="card c12">
-          <div class="card-h"><h3>Anotação do mês</h3></div>
-          <div class="nbox">
-            <textarea id="nota" maxlength="300" placeholder="O que vocês combinaram neste mês (fica salvo para todo mundo)"></textarea>
-            <div class="nf"><span id="nc">0/300</span></div>
-          </div>
-        </section>
-
       </section>
 
       <!-- ===================== HOJE ===================== -->
-      <section class="view" id="v-hoje">
+      <section class="view on" id="v-hoje">
+        <div class="c12" id="hoje-pend"></div>
         <section class="card c12">
           <div class="card-h"><h3 id="hoje-titulo">Consultas de hoje</h3><div class="sp"></div>
             <input type="date" class="filtro" id="hoje-data" style="font-family:inherit">
+            <button class="btn dark" id="b-novo-hoje"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Novo lead</button>
           </div>
           <p class="lead">Um toque por paciente: Confirmou, Veio, Faltou ou Remarcou. Depois do "Veio", diga se fechou. A cor do cartão é o status.</p>
           <div class="resumo-hoje" id="hoje-resumo"></div>
@@ -335,6 +346,6 @@
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="modal-cx" id="modal-cx"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/app.js"></script>
+<script src="/app.js?v=6"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ const precisaSsl = /[?&]sslmode=require/.test(url) || /\.proxy\.rlwy\.net|\.rail
 const pool = new Pool({
   connectionString: url,
   ssl: precisaSsl ? { rejectUnauthorized: false } : false,
-  max: 8,
+  max: Number(process.env.PG_POOL_MAX) || 8,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
 });

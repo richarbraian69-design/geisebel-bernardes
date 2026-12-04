@@ -2,17 +2,17 @@
    Regras:
    - /api/ nunca entra em cache (dado de paciente e numero do dia precisam ser atuais)
    - navegacao: rede primeiro, cache so como reserva
-   - estatico do proprio site: cache primeiro, atualizando por tras            */
+   - estatico do proprio site: rede primeiro, cache so offline            */
 
-const VERSION = 'metas-v5';
+const VERSION = 'metas-v6';
 const SHELL   = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 
 const PRECACHE = [
   '/index.html',
   '/login.html',
-  '/app.js',
-  '/estilo.css',
+  '/app.js?v=6',
+  '/estilo.css?v=6',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -75,17 +75,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Estatico: cache primeiro, revalidando em segundo plano.
+  // Estatico: rede primeiro, cache so sem internet. Cache primeiro servia o
+  // script antigo junto com a pagina nova logo depois de cada publicacao.
   event.respondWith(
-    caches.match(req).then((hit) => {
-      const rede = fetch(req).then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const copia = res.clone();
-          caches.open(RUNTIME).then((c) => c.put(req, copia)).catch(() => {});
-        }
-        return res;
-      }).catch(() => hit);
-      return hit || rede;
-    })
+    fetch(req).then((res) => {
+      if (res && res.status === 200 && res.type === 'basic') {
+        const copia = res.clone();
+        caches.open(RUNTIME).then((c) => c.put(req, copia)).catch(() => {});
+      }
+      return res;
+    }).catch(() => caches.match(req))
   );
 });

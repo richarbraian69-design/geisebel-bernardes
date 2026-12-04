@@ -31,8 +31,15 @@ demais ou com uma referência não resolvida. Ele nunca imprime o valor.
 
 ## Telas
 
-- **Painel** — ritmo do mês, taxas medidas contra a meta, funil, faturamento por
-  origem, onde estamos, simulador, alavancas, cenários, mês a mês e a anotação.
+O app abre na **Hoje**. A ordem das abas segue o uso do dia: Hoje, Pacientes,
+Retornos, Painel, Dia e Metas (planejamento e simulador).
+
+
+- **Painel** — o mês em números (barra da meta com a linha de onde o mês deveria
+  estar, recebido, leads, vieram, fecharam, ticket), as 6 taxas principais (as
+  outras em "Ver todas"), funil, por origem, mês a mês e a anotação.
+- **Metas** — ritmo do mês, projeção, onde estamos, simulador, alavancas,
+  cenários e ritmo necessário.
 - **Hoje** — consultas do dia por horário, um toque por paciente (Confirmou,
   Veio, Faltou, Remarcou) e depois Fechou ou Não fechou. A cor do cartão é o
   status. Embaixo, os follow-ups de orçamento do dia, com botão de WhatsApp.
