@@ -422,3 +422,66 @@ select.filtro:focus{border-color:var(--blue)}
 .login-rodape{text-align:center;font-size:10.5px;color:var(--ink-3);font-weight:500;margin-top:18px;line-height:1.6}
 
 .carregando{text-align:center;padding:40px 16px;color:var(--ink-3);font-size:12.5px;font-weight:600}
+
+/* ============ CRM v2 ============ */
+.tag-confirmado{background:#E0F2FE;color:#0369A1}
+.tag-em_aberto{background:#F1F5F9;color:#475569}
+.tag-follow_up{background:#FEF9C3;color:#854D0E}
+.tag-perdeu{background:#FFE4E6;color:#BE123C}
+
+/* cor do cartao segue o status, nao o procedimento */
+.hoje-card{border-left-width:5px}
+.hoje-card.st-agendado{border-left-color:#A78BFA}
+.hoje-card.st-confirmado{border-left-color:#38BDF8}
+.hoje-card.st-compareceu{border-left-color:#60A5FA;background:#F8FBFF}
+.hoje-card.st-faltou{border-left-color:#FB7185;background:#FFF8F9}
+.hoje-card.st-fechou{border-left-color:#10B981;background:#F4FDF9}
+.hoje-card.st-nao_fechou{border-left-color:#FB923C;background:#FFFAF5}
+.hoje-top .hora{font-size:12px;font-weight:800;color:var(--ink-2);background:var(--fill);border-radius:9px;
+  padding:6px 8px;flex:0 0 auto;letter-spacing:-.01em}
+.acoes.q4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:520px){.acoes.q4{grid-template-columns:1fr 1fr}}
+.acao.azul{border-color:#BAE6FD;background:#F0F9FF;color:#0369A1}
+.acao.azul:hover{background:#E0F2FE}
+.acao.on{outline:2px solid currentColor;outline-offset:-2px}
+.linha-res{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);font-weight:600}
+.linha-res .link{text-decoration:underline;cursor:pointer;color:var(--ink-3)}
+.wa{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 11px;border-radius:999px;
+  background:#E7F8EE;color:#15803D;border:1px solid #BBF7D0;font:inherit;font-size:11.5px;font-weight:700;
+  text-decoration:none;cursor:pointer;white-space:nowrap}
+.wa:hover{background:#D1F3DF}
+.wa svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+.resumo-hoje{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.resumo-hoje span{font-size:11.5px;font-weight:700;padding:6px 11px;border-radius:999px;background:var(--fill);color:var(--ink-2)}
+
+/* escolha por toque (origem, motivo da perda) */
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chips button{padding:10px 13px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--shell);
+  font:inherit;font-size:12.5px;font-weight:700;color:var(--ink-2);cursor:pointer;transition:.14s}
+.chips button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.campo .obrig{color:#BE123C}
+
+/* blocos dentro da ficha */
+.ficha-sec{border-top:1px solid var(--line);padding-top:14px;margin-top:4px;margin-bottom:14px}
+.ficha-sec h4{font-size:13px;font-weight:700;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.ficha-sec h4 .sp{flex:1}
+.mini{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);
+  margin-bottom:7px;font-size:12px;font-weight:600}
+.mini .mt{flex:1;min-width:0}
+.mini .mt small{display:block;color:var(--ink-3);font-weight:500;font-size:10.5px;margin-top:2px}
+.btn.peq{padding:6px 11px;font-size:11px}
+details.mais summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--ink-2);margin-bottom:10px}
+
+/* tabela por origem */
+.tab-org{width:100%;border-collapse:collapse;font-size:12px}
+.tab-org th{font-size:10px;color:var(--ink-3);font-weight:600;text-align:right;padding:0 6px 8px;white-space:nowrap}
+.tab-org th:first-child,.tab-org td:first-child{text-align:left;padding-left:0}
+.tab-org td{text-align:right;padding:9px 6px;border-top:1px solid var(--line);font-weight:700;white-space:nowrap}
+.tab-org td:first-child{font-weight:600;color:var(--ink-2)}
+.tab-wrap{overflow-x:auto}
+
+/* pacote de sessoes */
+.sbar{height:8px;border-radius:999px;background:var(--fill);overflow:hidden;margin-top:6px}
+.sbar i{display:block;height:100%;background:linear-gradient(90deg,#818CF8,#6366F1)}
+.atrasado{color:#BE123C;font-weight:700}

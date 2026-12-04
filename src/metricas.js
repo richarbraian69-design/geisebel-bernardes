@@ -4,8 +4,20 @@ const { q, lerConfig, num } = require('./db');
 const D = require('./datas');
 
 /* Vocabulario fixo, sem acento no banco (a tela mostra com acento). */
-const ORIGENS = ['trafego', 'indicacao', 'retorno', 'organico', 'outro'];
-const STATUS  = ['novo', 'em_conversa', 'agendado', 'compareceu', 'faltou', 'fechou', 'nao_fechou'];
+const ORIGENS = ['trafego', 'organico', 'google', 'indicacao', 'retorno', 'outro'];
+const STATUS  = ['novo', 'em_conversa', 'agendado', 'confirmado', 'compareceu', 'faltou', 'fechou', 'nao_fechou'];
+const STATUS_OPORTUNIDADE = ['em_aberto', 'follow_up', 'fechou', 'perdeu'];
+
+/* Toda venda: a do paciente (primeiro fechamento) e as oportunidades fechadas
+   depois que ja contam por conta propria (segundo procedimento do mesmo
+   paciente). Assim nenhuma venda nova muda a data de uma venda antiga. */
+const VENDAS_SQL = `
+  SELECT p.id AS paciente_id, p.origem, p.valor, p.data_fechamento AS data
+    FROM pacientes p WHERE p.fechou AND p.data_fechamento IS NOT NULL
+  UNION ALL
+  SELECT o.paciente_id, p.origem, o.valor, o.data_fechamento AS data
+    FROM oportunidades o JOIN pacientes p ON p.id = o.paciente_id
+   WHERE o.status = 'fechou' AND o.conta_venda AND o.data_fechamento IS NOT NULL`;
 
 const pct = (a, b) => (b > 0 ? (a / b) * 100 : null);
 const div = (a, b) => (b > 0 ? a / b : null);
@@ -24,7 +36,7 @@ const n = (v) => Number(v || 0);
  * de ontem pode marcar consulta amanha. Por isso o resumo marca 'maturando'.
  */
 async function periodo(de, ate) {
-  const [coorte, agenda, dias, retornos] = await Promise.all([
+  const [coorte, agenda, vendas, dias, retornos, receb] = await Promise.all([
     q(`SELECT
          COUNT(*)::int                                                               AS leads,
          COUNT(*) FILTER (WHERE origem = 'trafego')::int                             AS leads_trafego,
@@ -36,14 +48,22 @@ async function periodo(de, ate) {
     q(`SELECT
          COUNT(*)::int                                                               AS consultas,
          COUNT(*) FILTER (WHERE compareceu IS NOT NULL)::int                         AS consultas_resolvidas,
+         COUNT(*) FILTER (WHERE confirmado)::int                                     AS confirmados,
          COUNT(*) FILTER (WHERE compareceu)::int                                     AS compareceram,
+         COUNT(*) FILTER (WHERE compareceu AND origem = 'trafego')::int              AS compareceram_trafego,
          COUNT(*) FILTER (WHERE compareceu IS FALSE)::int                            AS faltaram,
          COUNT(*) FILTER (WHERE fechou)::int                                         AS fecharam,
-         COUNT(*) FILTER (WHERE fechou AND origem = 'trafego')::int                  AS fecharam_trafego,
          COUNT(*) FILTER (WHERE compareceu AND fechou IS NOT TRUE)::int              AS consultas_avulsas,
-         COALESCE(SUM(valor) FILTER (WHERE fechou), 0)::float                        AS faturamento,
-         COALESCE(SUM(valor) FILTER (WHERE fechou AND origem = 'trafego'), 0)::float AS faturamento_trafego
+         COALESCE(SUM(remarcacoes), 0)::int                                          AS remarcacoes
        FROM pacientes WHERE data_consulta BETWEEN $1 AND $2`, [de, ate]),
+
+    // Venda conta na data em que fechou, que pode ser dias depois da consulta (follow-up).
+    q(`SELECT
+         COUNT(*)::int                                                               AS vendas,
+         COUNT(*) FILTER (WHERE origem = 'trafego')::int                             AS vendas_trafego,
+         COALESCE(SUM(valor), 0)::float                                              AS faturamento,
+         COALESCE(SUM(valor) FILTER (WHERE origem = 'trafego'), 0)::float            AS faturamento_trafego
+       FROM (${VENDAS_SQL}) v WHERE data BETWEEN $1 AND $2`, [de, ate]),
 
     q(`SELECT COALESCE(SUM(investimento), 0)::float AS investimento,
               COALESCE(SUM(leads_meta), 0)::int     AS leads_trafego_meta,
@@ -51,10 +71,14 @@ async function periodo(de, ate) {
        FROM dias WHERE data BETWEEN $1 AND $2`, [de, ate]),
 
     q(`SELECT COUNT(*)::int AS retornos_marcados
-       FROM pacientes WHERE data_retorno BETWEEN $1 AND $2`, [de, ate])
+       FROM pacientes WHERE data_retorno BETWEEN $1 AND $2`, [de, ate]),
+
+    q(`SELECT COALESCE(SUM(valor), 0)::float AS recebido, COUNT(*)::int AS recebimentos
+       FROM recebimentos WHERE data BETWEEN $1 AND $2`, [de, ate])
   ]);
 
-  const c = coorte.rows[0], a = agenda.rows[0], d = dias.rows[0], r = retornos.rows[0];
+  const c = coorte.rows[0], a = agenda.rows[0], v = vendas.rows[0];
+  const d = dias.rows[0], r = retornos.rows[0], rc = receb.rows[0];
   const cfg = await lerConfig();
   const valorConsulta = num(cfg.valor_consulta, 150);
 
@@ -75,17 +99,24 @@ async function periodo(de, ate) {
     consultas: n(a.consultas),
     consultas_resolvidas: n(a.consultas_resolvidas),
     consultas_pendentes: n(a.consultas) - n(a.consultas_resolvidas),
+    confirmados: n(a.confirmados),
+    remarcacoes: n(a.remarcacoes),
     compareceram: n(a.compareceram),
+    compareceram_trafego: n(a.compareceram_trafego),
     faltaram: n(a.faltaram),
     fecharam: n(a.fecharam),
-    fecharam_trafego: n(a.fecharam_trafego),
+    vendas: n(v.vendas),
+    fecharam_trafego: n(v.vendas_trafego),
     consultas_avulsas: n(a.consultas_avulsas),
     retornos_marcados: n(r.retornos_marcados),
 
-    // dinheiro
+    // dinheiro: vendido (data do fechamento) e recebido (data da entrada)
     investimento: n(d.investimento),
-    faturamento: n(a.faturamento),
-    faturamento_trafego: n(a.faturamento_trafego),
+    faturamento: n(v.faturamento),
+    vendido: n(v.faturamento),
+    recebido: n(rc.recebido),
+    recebimentos: n(rc.recebimentos),
+    faturamento_trafego: n(v.faturamento_trafego),
     faturamento_consultas: faturamentoConsultas,
     dias_lancados: n(d.dias_lancados),
 
@@ -98,38 +129,58 @@ async function periodo(de, ate) {
          venda perdida na cadeira.
        - sobre marcadas / sobre consultas: a conta simples de conferir na
          mao, que fica mais baixa no comeco do mes porque consultas
-         futuras ja estao no denominador. */
+         futuras ja estao no denominador.
+       Fechamento olha as consultas do periodo (inclusive as que fecharam
+       depois, no follow-up); ticket e faturamento olham a data da venda. */
     taxa_agendamento:    pct(n(c.agendados), n(c.leads)),
     taxa_comparecimento: pct(n(a.compareceram), n(a.consultas_resolvidas)),
     taxa_fechamento:     pct(n(a.fecharam), n(a.compareceram)),
     taxa_comparecimento_sobre_marcadas: pct(n(a.compareceram), n(a.consultas)),
     taxa_fechamento_sobre_consultas:    pct(n(a.fecharam), n(a.consultas)),
-    ticket_medio:        div(n(a.faturamento), n(a.fecharam)),
+    ticket_medio:        div(n(v.faturamento), n(v.vendas)),
     cpl:                 div(n(d.investimento), n(d.leads_trafego_meta)),
     custo_agendamento:   div(n(d.investimento), n(c.agendados_trafego)),
-    cac:                 div(n(d.investimento), n(a.fecharam_trafego)),
-    retorno_trafego:     div(n(a.faturamento_trafego), n(d.investimento))
+    custo_comparecimento: div(n(d.investimento), n(a.compareceram_trafego)),
+    cac:                 div(n(d.investimento), n(v.vendas_trafego)),
+    retorno_trafego:     div(n(v.faturamento_trafego), n(d.investimento))
   };
 }
 
-/** Faturamento e leads quebrados por origem. */
+/**
+ * Funil e dinheiro quebrados por origem. Cada etapa usa a mesma data do
+ * periodo(): leads e agendados por contato, comparecimento por consulta,
+ * venda pela data do fechamento. So o trafego tem investimento lancado, entao
+ * so ele ganha custos e retorno.
+ */
 async function porOrigem(de, ate) {
-  const [leads, vendas] = await Promise.all([
-    q(`SELECT origem, COUNT(*)::int AS leads
+  const [leads, agenda, vendas, dias] = await Promise.all([
+    q(`SELECT origem, COUNT(*)::int AS leads,
+              COUNT(*) FILTER (WHERE data_consulta IS NOT NULL)::int AS agendados
        FROM pacientes WHERE data_contato BETWEEN $1 AND $2 GROUP BY origem`, [de, ate]),
-    q(`SELECT origem, COUNT(*) FILTER (WHERE fechou)::int AS fechamentos,
-              COALESCE(SUM(valor) FILTER (WHERE fechou), 0)::float AS faturamento
-       FROM pacientes WHERE data_consulta BETWEEN $1 AND $2 GROUP BY origem`, [de, ate])
+    q(`SELECT origem, COUNT(*) FILTER (WHERE compareceu)::int AS compareceram
+       FROM pacientes WHERE data_consulta BETWEEN $1 AND $2 GROUP BY origem`, [de, ate]),
+    q(`SELECT origem, COUNT(*)::int AS fechamentos, COALESCE(SUM(valor), 0)::float AS faturamento
+       FROM (${VENDAS_SQL}) v WHERE data BETWEEN $1 AND $2 GROUP BY origem`, [de, ate]),
+    q(`SELECT COALESCE(SUM(investimento), 0)::float AS investimento,
+              COALESCE(SUM(leads_meta), 0)::int AS leads_meta
+       FROM dias WHERE data BETWEEN $1 AND $2`, [de, ate])
   ]);
 
   const mapa = {};
-  for (const o of ORIGENS) mapa[o] = { origem: o, leads: 0, fechamentos: 0, faturamento: 0 };
-  for (const r of leads.rows)  (mapa[r.origem] = mapa[r.origem] || { origem: r.origem, leads: 0, fechamentos: 0, faturamento: 0 }).leads = r.leads;
-  for (const r of vendas.rows) {
-    const m = (mapa[r.origem] = mapa[r.origem] || { origem: r.origem, leads: 0, fechamentos: 0, faturamento: 0 });
-    m.fechamentos = r.fechamentos;
-    m.faturamento = r.faturamento;
-  }
+  const linha = (o) => (mapa[o] = mapa[o] || { origem: o, leads: 0, agendados: 0, compareceram: 0, fechamentos: 0, faturamento: 0 });
+  for (const o of ORIGENS) linha(o);
+  for (const r of leads.rows)  Object.assign(linha(r.origem), { leads: r.leads, agendados: r.agendados });
+  for (const r of agenda.rows) linha(r.origem).compareceram = r.compareceram;
+  for (const r of vendas.rows) Object.assign(linha(r.origem), { fechamentos: r.fechamentos, faturamento: r.faturamento });
+
+  const inv = n(dias.rows[0].investimento);
+  const t = mapa.trafego;
+  t.investimento = inv;
+  // CPL segue a regra do painel: leads lancados do Meta; sem lancamento, os cadastrados.
+  t.custo_lead = div(inv, n(dias.rows[0].leads_meta) || t.leads);
+  t.custo_comparecimento = div(inv, t.compareceram);
+  t.custo_venda = div(inv, t.fechamentos);
+  t.retorno = div(t.faturamento, inv);
   return Object.values(mapa);
 }
 
@@ -164,6 +215,36 @@ async function retornosProximos(iso, dias = 7, soPrimeiroNome = false) {
     data_retorno: r.data_retorno instanceof Date ? r.data_retorno.toISOString().slice(0, 10) : r.data_retorno,
     procedimento: r.procedimento_fechado || null
   }));
+}
+
+/** Oportunidades abertas com contato marcado ate a data (atrasadas inclusive). */
+async function followUps(iso) {
+  const { rows } = await q(
+    `SELECT o.*, p.nome, p.telefone
+       FROM oportunidades o JOIN pacientes p ON p.id = o.paciente_id
+      WHERE o.status IN ('em_aberto', 'follow_up') AND o.proximo_contato <= $1
+      ORDER BY o.proximo_contato, p.nome`,
+    [iso]
+  );
+  return rows;
+}
+
+/**
+ * Aba Retornos: quem tem retorno vencido (ate 60 dias atras) ou nos proximos
+ * 30 dias, e os pacotes com sessoes por fazer.
+ */
+async function retornosEPacotes(iso) {
+  const [ret, pac] = await Promise.all([
+    q(`SELECT id, nome, telefone, data_retorno, procedimento_fechado, data_fechamento
+         FROM pacientes
+        WHERE data_retorno BETWEEN $1 AND $2
+        ORDER BY data_retorno, nome`, [D.soma(iso, -60), D.soma(iso, 30)]),
+    q(`SELECT id, nome, telefone, procedimento_fechado, sessoes_contratadas, sessoes_feitas, data_fechamento
+         FROM pacientes
+        WHERE fechou AND sessoes_contratadas > 1 AND sessoes_feitas < sessoes_contratadas
+        ORDER BY data_fechamento NULLS LAST, nome`)
+  ]);
+  return { retornos: ret.rows, pacotes: pac.rows };
 }
 
 /** O dia teve algum lancamento? Usado pelo 'preenchido' do resumo. */
@@ -207,5 +288,5 @@ async function metaDoMes(iso) {
 }
 
 module.exports = {
-  ORIGENS, STATUS, periodo, porOrigem, funilMes, retornosProximos, diaPreenchido, metaDoMes
+  VENDAS_SQL, ORIGENS, STATUS, STATUS_OPORTUNIDADE, followUps, retornosEPacotes, periodo, porOrigem, funilMes, retornosProximos, diaPreenchido, metaDoMes
 };

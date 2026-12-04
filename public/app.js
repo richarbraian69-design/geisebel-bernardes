@@ -14,9 +14,13 @@
   var MES_CURTO = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   var WD = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 
-  var ROTULO_ORIGEM = { trafego:'Tráfego', indicacao:'Indicação', retorno:'Retorno', organico:'Orgânico', outro:'Outro' };
-  var ROTULO_STATUS = { novo:'Novo', em_conversa:'Em conversa', agendado:'Agendado', compareceu:'Compareceu',
-                        faltou:'Faltou', fechou:'Fechou', nao_fechou:'Não fechou' };
+  var ROTULO_ORIGEM = { trafego:'Anúncio Meta', organico:'Instagram orgânico', google:'Google', indicacao:'Indicação',
+                        retorno:'Paciente antiga', outro:'Outros' };
+  var ROTULO_STATUS = { novo:'Novo', em_conversa:'Em conversa', agendado:'Agendado', confirmado:'Confirmou',
+                        compareceu:'Veio', faltou:'Faltou', fechou:'Fechou', nao_fechou:'Não fechou' };
+  var ROTULO_OPO = { em_aberto:'Em aberto', follow_up:'Follow-up', fechou:'Fechou', perdeu:'Perdeu' };
+  var MOTIVOS_PERDA = ['Achou caro', 'Vai pensar / sumiu', 'Fechou em outra clínica', 'Não é o momento', 'Outro'];
+  var CAT = [];              // catálogo de procedimentos
   var CORES = ['#2563EB','#8B5CF6','#10B981','#F59E0B','#EC4899','#06B6D4','#6366F1','#EF4444'];
 
   function corDoNome(nome) {
@@ -34,6 +38,24 @@
     var p = iso.split('-');
     return p[2] + '/' + p[1];
   }
+  /** Data ISO somada de n dias, sem fuso. */
+  function somaDias(iso, n) {
+    var p = iso.split('-');
+    var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n, 12));
+    return d.toISOString().slice(0, 10);
+  }
+  /** Link do WhatsApp com o número limpo; DDI 55 quando faltar. */
+  function linkWa(tel, texto) {
+    var d = String(tel || '').replace(/\D/g, '');
+    if (!d) return null;
+    if (d.length <= 11) d = '55' + d;
+    return 'https://wa.me/' + d + (texto ? '?text=' + encodeURIComponent(texto) : '');
+  }
+  function botaoWa(tel, texto) {
+    var u = linkWa(tel, texto);
+    return u ? '<a class="wa" href="' + u + '" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/></svg>WhatsApp</a>' : '';
+  }
+  function primeiroNome(n) { return String(n || '').trim().split(/\s+/)[0]; }
   function pctTxt(v, casas) { return v === null || v === undefined ? '—' : N1.format(v) + '%'; }
   function dinTxt(v) { return v === null || v === undefined ? '—' : BRL.format(v); }
 
@@ -101,6 +123,7 @@
     { id: 'painel',    nome: 'Painel',    icone: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z' },
     { id: 'hoje',      nome: 'Hoje',      icone: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2' },
     { id: 'pacientes', nome: 'Pacientes', icone: 'M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0' },
+    { id: 'retornos',  nome: 'Retornos',  icone: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2' },
     { id: 'dia',       nome: 'Dia',       icone: 'M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z' }
   ];
   var abaAtual = 'painel';
@@ -139,6 +162,7 @@
     window.scrollTo({ top: 0, behavior: 'auto' });
     if (id === 'hoje') carregaHoje();
     if (id === 'pacientes') carregaPacientes();
+    if (id === 'retornos') carregaRetornos();
     if (id === 'dia') carregaDias();
   }
   document.querySelectorAll('[data-ir]').forEach(function (b) {
@@ -295,6 +319,21 @@
       if (b) b.addEventListener('click', function () { vaPara('dia'); el('d-data').value = P.ontem; });
     } else al.innerHTML = '';
 
+    var sr = P.consultas_sem_resultado;
+    if (sr && sr.total > 0) {
+      al.insertAdjacentHTML('beforeend', '<div class="aviso"><span class="ai">⚠️</span><div>' + sr.total +
+        ' consulta' + (sr.total === 1 ? '' : 's') + ' dos últimos 30 dias ainda sem Veio ou Faltou (a mais antiga em ' +
+        dataCurta(sr.mais_antiga) + '). Sem isso o comparecimento não é medido. ' +
+        '<b style="text-decoration:underline;cursor:pointer" id="ir-pend">Marcar agora</b></div></div>');
+      el('ir-pend').addEventListener('click', function () { el('hoje-data').value = sr.mais_antiga; vaPara('hoje'); });
+    }
+    if (P.follow_ups_pendentes > 0) {
+      al.insertAdjacentHTML('beforeend', '<div class="aviso neutro"><span class="ai">💬</span><div>' + P.follow_ups_pendentes +
+        ' follow-up' + (P.follow_ups_pendentes === 1 ? '' : 's') + ' de orçamento para hoje. ' +
+        '<b style="text-decoration:underline;cursor:pointer" id="ir-fu">Ver na aba Hoje</b></div></div>');
+      el('ir-fu').addEventListener('click', function () { el('hoje-data').value = hojeISO; vaPara('hoje'); });
+    }
+
     /* --- orb e projeção --- */
     var pc = Math.max(0, d.pc);
     el('orb-pc').textContent = N0.format(Math.round(Math.min(999, pc))) + '%';
@@ -345,6 +384,7 @@
     renderFunil();
     renderOrigens();
     renderOndeEstamos();
+    renderVendidoRecebido();
     renderAlavancas(d);
     renderRitmo(d);
     marcaCenarios();
@@ -380,6 +420,8 @@
         base: dinTxt(m.investimento) + ' / ' + m.leads_trafego_meta + ' leads' },
       { k: 'Custo por agend.',   v: m.custo_agendamento,   meta: null,              tipo: 'rs',  maior: false,
         base: m.agendados_trafego + ' do tráfego' },
+      { k: 'Custo por comparec.', v: m.custo_comparecimento, meta: null,            tipo: 'rs',  maior: false,
+        base: m.compareceram_trafego + ' do tráfego vieram' },
       { k: 'CAC',                v: m.cac,                 meta: null,              tipo: 'rs',  maior: false,
         base: m.fecharam_trafego + ' fechamento' + (m.fecharam_trafego === 1 ? '' : 's') + ' do tráfego' },
       { k: 'Retorno do tráfego', v: m.retorno_trafego,     meta: null,              tipo: 'x',   maior: true,
@@ -446,28 +488,45 @@
 
   /* ---- por origem ---- */
   function renderOrigens() {
-    var lista = P.origens.filter(function (o) { return o.leads > 0 || o.faturamento > 0; })
-      .sort(function (a, b) { return b.faturamento - a.faturamento; });
+    var lista = P.origens.filter(function (o) { return o.leads > 0 || o.faturamento > 0 || o.compareceram > 0; })
+      .sort(function (a, b) { return b.faturamento - a.faturamento || b.leads - a.leads; });
     var alvo = el('origens'); alvo.innerHTML = '';
     if (!lista.length) {
       alvo.innerHTML = '<div class="vazio"><b>Nada lançado ainda</b>Os leads aparecem aqui conforme forem cadastrados.</div>';
       return;
     }
-    var total = lista.reduce(function (s, o) { return s + o.faturamento; }, 0);
+    var h = '<div class="tab-wrap"><table class="tab-org"><thead><tr><th>Origem</th><th>Leads</th><th>Agend.</th>' +
+      '<th>Vieram</th><th>Vendas</th><th>Vendido</th></tr></thead><tbody>';
     lista.forEach(function (o) {
-      var w = document.createElement('div');
-      w.className = 'lv';
-      var parte = total > 0 ? (o.faturamento / total * 100) : 0;
-      w.innerHTML = '<div class="li">' + (o.origem === 'trafego' ? '📣' : o.origem === 'indicacao' ? '🤝'
-        : o.origem === 'retorno' ? '🔁' : o.origem === 'organico' ? '🌱' : '•') + '</div>' +
-        '<div class="lb"><div class="n">' + (ROTULO_ORIGEM[o.origem] || o.origem) + '</div>' +
-        '<div class="c">' + o.leads + ' lead' + (o.leads === 1 ? '' : 's') + ' · ' +
-        o.fechamentos + ' fechamento' + (o.fechamentos === 1 ? '' : 's') + '</div></div>' +
-        '<div class="lr"><div class="need">' + BRL.format(o.faturamento) + '</div>' +
-        '<div class="tag" style="color:var(--ink-3)">' + N0.format(parte) + '% do total</div></div>';
-      alvo.appendChild(w);
+      h += '<tr><td>' + (ROTULO_ORIGEM[o.origem] || o.origem) + '</td><td>' + o.leads + '</td><td>' + o.agendados +
+        '</td><td>' + o.compareceram + '</td><td>' + o.fechamentos + '</td><td>' + BRL.format(o.faturamento) + '</td></tr>';
     });
+    h += '</tbody></table></div>';
+
+    var t = P.origens.filter(function (o) { return o.origem === 'trafego'; })[0];
+    if (t && t.investimento > 0) {
+      h += '<div class="stats" style="margin-top:12px">' +
+        '<div class="stat"><div class="k">Custo por lead</div><div class="v">' + (t.custo_lead === null ? '—' : BRL2.format(t.custo_lead)) + '</div><div class="d">Anúncio Meta</div></div>' +
+        '<div class="stat"><div class="k">Por comparecimento</div><div class="v">' + dinTxt(t.custo_comparecimento) + '</div><div class="d">' + t.compareceram + ' vieram</div></div>' +
+        '<div class="stat"><div class="k">Por venda</div><div class="v">' + dinTxt(t.custo_venda) + '</div><div class="d">' + t.fechamentos + ' vendas</div></div>' +
+        '<div class="stat"><div class="k">Retorno</div><div class="v">' + (t.retorno === null ? '—' : N1.format(t.retorno) + '<em>x</em>') + '</div><div class="d">sobre ' + BRL.format(t.investimento) + '</div></div>' +
+        '</div>';
+    }
+    alvo.innerHTML = h;
   }
+
+  /* ---- vendido x recebido ---- */
+  function renderVendidoRecebido() {
+    var m = P.periodos.mes, s7 = P.periodos.sete_dias;
+    el('vr-vend').innerHTML = '<em>R$ </em>' + N0.format(Math.round(m.vendido));
+    el('vr-vend-d').textContent = m.vendas + ' venda' + (m.vendas === 1 ? '' : 's');
+    el('vr-rec').innerHTML = '<em>R$ </em>' + N0.format(Math.round(m.recebido));
+    el('vr-rec-d').textContent = m.recebimentos + ' entrada' + (m.recebimentos === 1 ? '' : 's');
+    el('vr-tk').innerHTML = m.ticket_medio === null ? '—' : '<em>R$ </em>' + N0.format(Math.round(m.ticket_medio));
+    el('vr-7').innerHTML = '<em>R$ </em>' + N0.format(Math.round(s7.vendido));
+    el('vr-7-d').textContent = 'vendido · ' + BRL.format(s7.recebido) + ' recebido';
+  }
+  el('b-receb').addEventListener('click', function () { modalRecebimento(null); });
 
   /* ---- onde estamos ---- */
   function renderOndeEstamos() {
@@ -677,6 +736,48 @@
     }, 900);
   });
 
+  /* ================= catálogo ================= */
+  function carregaCatalogo() {
+    return api('/procedimentos').then(function (r) {
+      CAT = r.procedimentos;
+      el('dl-proc').innerHTML = CAT.filter(function (c) { return c.ativo; })
+        .map(function (c) { return '<option value="' + esc(c.nome) + '">'; }).join('');
+    }).catch(function () {});
+  }
+  function precoDoCatalogo(nome) {
+    var n = String(nome || '').trim().toLowerCase();
+    for (var i = 0; i < CAT.length; i++) if (CAT[i].nome.toLowerCase() === n) return CAT[i].preco;
+    return null;
+  }
+
+  function cabecalhoModal(titulo) {
+    return '<div class="modal-h"><h3>' + titulo + '</h3>' +
+      '<button class="ico" data-fechar><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>';
+  }
+  function ligaFechar() {
+    el('modal-cx').querySelector('[data-fechar]').addEventListener('click', fechaModal);
+  }
+  /** Grupo de botões de escolha única. Devolve uma função que lê o valor. */
+  function ligaChips(id, aoMudar) {
+    var valor = null, box = el(id);
+    var on = box.querySelector('button.on');
+    if (on) valor = on.dataset.v;
+    box.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        box.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        valor = b.dataset.v;
+        if (aoMudar) aoMudar(valor);
+      });
+    });
+    return function () { return valor; };
+  }
+  function chipsHtml(id, mapa, atual) {
+    return '<div class="chips" id="' + id + '">' + Object.keys(mapa).map(function (k) {
+      return '<button type="button" data-v="' + k + '"' + (k === atual ? ' class="on"' : '') + '>' + mapa[k] + '</button>';
+    }).join('') + '</div>';
+  }
+
   /* ================= HOJE ================= */
   function carregaHoje() {
     var data = el('hoje-data').value || hojeISO;
@@ -685,43 +786,64 @@
     api('/hoje?data=' + encodeURIComponent(data)).then(function (r) {
       el('hoje-titulo').textContent = data === hojeISO ? 'Consultas de hoje' : 'Consultas de ' + dataCurta(data);
       var alvo = el('hoje-lista');
-      if (!r.consultas.length) {
+      var c = r.consultas;
+      var conta = function (f) { return c.filter(f).length; };
+      el('hoje-resumo').innerHTML = c.length ? (
+        '<span>' + c.length + ' marcada' + (c.length === 1 ? '' : 's') + '</span>' +
+        '<span>' + conta(function (p) { return p.confirmado; }) + ' confirmaram</span>' +
+        '<span>' + conta(function (p) { return p.compareceu === true; }) + ' vieram</span>' +
+        '<span>' + conta(function (p) { return p.compareceu === false; }) + ' faltaram</span>' +
+        '<span>' + conta(function (p) { return p.fechou === true; }) + ' fecharam</span>') : '';
+      if (!c.length) {
         alvo.innerHTML = '<div class="vazio"><b>Nenhuma consulta nesta data</b>' +
-          'Marque a data da consulta no cadastro do paciente para ele aparecer aqui.</div>';
-        return;
+          'Cadastre o lead com a data da consulta, ou marque a data na ficha da paciente.</div>';
+      } else {
+        alvo.innerHTML = '';
+        c.forEach(function (p) { alvo.appendChild(cartaoHoje(p)); });
       }
-      alvo.innerHTML = '';
-      r.consultas.forEach(function (p) { alvo.appendChild(cartaoHoje(p)); });
-    }).catch(function (e) { el('hoje-lista').innerHTML = '<div class="vazio">' + e.message + '</div>'; });
+      renderFollowUps(r.follow_ups);
+    }).catch(function (e) { el('hoje-lista').innerHTML = '<div class="vazio">' + esc(e.message) + '</div>'; });
   }
   el('hoje-data').addEventListener('change', carregaHoje);
 
   function cartaoHoje(p) {
-    var resolvido = p.compareceu !== null && p.compareceu !== undefined;
     var w = document.createElement('div');
-    w.className = 'hoje-card' + (resolvido ? ' pronto' : '');
+    w.className = 'hoje-card st-' + p.status;
 
     var topo = '<div class="hoje-top">' +
+      (p.hora_consulta ? '<span class="hora">' + p.hora_consulta + '</span>' : '') +
       '<div class="pini" style="background:' + corDoNome(p.nome) + '">' + iniciais(p.nome) + '</div>' +
       '<div class="pdados"><div class="pnome">' + esc(p.nome) + '</div>' +
-      '<div class="pmeta">' + (p.telefone ? esc(p.telefone) + ' · ' : '') +
-      (ROTULO_ORIGEM[p.origem] || p.origem) +
-      (p.procedimento_interesse ? ' · ' + esc(p.procedimento_interesse) : '') + '</div></div>' +
+      '<div class="pmeta">' + (ROTULO_ORIGEM[p.origem] || p.origem) +
+      (p.procedimento_interesse ? ' · ' + esc(p.procedimento_interesse) : '') +
+      (p.remarcacoes ? ' · remarcou ' + p.remarcacoes + 'x' : '') + '</div></div>' +
       '<span class="tag tag-' + p.status + '">' + (ROTULO_STATUS[p.status] || p.status) + '</span></div>';
 
     var corpo;
-    if (resolvido) {
-      corpo = '<div class="pmeta" style="font-size:12px">' +
-        (p.fechou ? 'Fechou ' + (p.procedimento_fechado ? esc(p.procedimento_fechado) + ' por ' : '') + BRL.format(p.valor || 0)
-          : p.compareceu ? 'Compareceu e não fechou' : 'Faltou') +
-        ' · <b style="text-decoration:underline;cursor:pointer" data-refazer>refazer</b></div>';
-    } else {
+    var desfazer = ' <span class="link" data-acao="desfazer">desfazer</span>';
+    if (p.fechou === true) {
+      corpo = '<div class="linha-res">Fechou ' + (p.procedimento_fechado ? esc(p.procedimento_fechado) + ' · ' : '') +
+        BRL.format(p.valor || 0) + desfazer + '</div>';
+    } else if (p.fechou === false) {
+      corpo = '<div class="linha-res">Veio e não fechou.' + desfazer + '</div>';
+    } else if (p.compareceu === false) {
+      corpo = '<div class="linha-res">Faltou. ' + botaoWa(p.telefone, 'Oi, ' + primeiroNome(p.nome) + '! Sentimos sua falta hoje. Vamos remarcar sua consulta?') +
+        ' <button class="btn peq" data-acao="remarcou">Remarcar</button>' + desfazer + '</div>';
+    } else if (p.compareceu === true) {
       corpo = '<div class="acoes">' +
-        '<button class="acao ok" data-acao="compareceu">Compareceu</button>' +
-        '<button class="acao ruim" data-acao="faltou">Faltou</button>' +
         '<button class="acao forte" data-acao="fechou">Fechou o procedimento</button>' +
-        '<button class="acao" data-acao="nao_fechou" style="grid-column:span 2">Veio e não fechou</button>' +
-        '</div>';
+        '<button class="acao" data-acao="nao_fechou" style="grid-column:span 2">Não fechou (orçamento e follow-up)</button>' +
+        '</div><div class="linha-res" style="margin-top:8px">Veio.' + desfazer + '</div>';
+    } else {
+      corpo = '<div class="acoes q4">' +
+        '<button class="acao azul' + (p.confirmado ? ' on' : '') + '" data-acao="confirmou">' + (p.confirmado ? 'Confirmou ✓' : 'Confirmou') + '</button>' +
+        '<button class="acao ok" data-acao="compareceu">Veio</button>' +
+        '<button class="acao ruim" data-acao="faltou">Faltou</button>' +
+        '<button class="acao" data-acao="remarcou">Remarcou</button>' +
+        '</div>' +
+        (p.telefone && !p.confirmado ? '<div class="linha-res" style="margin-top:8px">' +
+          botaoWa(p.telefone, 'Oi, ' + primeiroNome(p.nome) + '! Passando para confirmar sua consulta' +
+            (p.hora_consulta ? ' às ' + p.hora_consulta : '') + ' com a Dra. Geisebel. Podemos confirmar?') + '</div>' : '');
     }
     w.innerHTML = topo + corpo;
 
@@ -729,43 +851,188 @@
       b.addEventListener('click', function () {
         var acao = b.dataset.acao;
         if (acao === 'fechou') return modalFechou(p);
+        if (acao === 'nao_fechou') return modalNaoFechou(p);
+        if (acao === 'remarcou') return modalRemarcou(p);
         aplicaAcao(p.id, { acao: acao });
       });
     });
-    var rf = w.querySelector('[data-refazer]');
-    if (rf) rf.addEventListener('click', function () { aplicaAcao(p.id, { acao: 'compareceu' }, true); });
     return w;
   }
 
-  function aplicaAcao(id, corpo, silencioso) {
-    api('/pacientes/' + id + '/acao', { method: 'POST', body: corpo })
+  function aplicaAcao(id, corpo, aviso) {
+    return api('/pacientes/' + id + '/acao', { method: 'POST', body: corpo })
       .then(function () {
-        if (!silencioso) toast('Atualizado');
-        carregaHoje();
+        toast(aviso || 'Atualizado');
+        if (abaAtual === 'hoje') carregaHoje();
+        if (abaAtual === 'pacientes') carregaPacientes();
         carregaPainel();
       })
-      .catch(function (e) { toast(e.message, true); });
+      .catch(function (e) { toast(e.message, true); throw e; });
+  }
+
+  function camposVenda(procInicial) {
+    return '<div class="form-2">' +
+      '<div class="campo"><label for="m-proc">Procedimento</label>' +
+      '<input type="text" id="m-proc" list="dl-proc" placeholder="Escolha do catálogo" value="' + esc(procInicial || '') + '"></div>' +
+      '<div class="campo"><label for="m-valor">Valor fechado (R$)</label>' +
+      '<input type="number" id="m-valor" step="0.01" min="0" inputmode="decimal"></div></div>' +
+      '<div class="form-2">' +
+      '<div class="campo"><label for="m-rec">Entrou hoje (R$)</label>' +
+      '<input type="number" id="m-rec" step="0.01" min="0" inputmode="decimal" placeholder="0 se ainda não pagou"></div>' +
+      '<div class="campo"><label for="m-forma">Forma</label><select id="m-forma">' +
+      '<option value="">—</option><option>Pix</option><option>Cartão de crédito</option><option>Cartão de débito</option>' +
+      '<option>Dinheiro</option><option>Boleto</option></select></div></div>';
+  }
+  function ligaPrecoCatalogo() {
+    var pr = el('m-proc'), v = el('m-valor');
+    var aplica = function () {
+      var preco = precoDoCatalogo(pr.value);
+      if (preco && !v.value) v.value = preco;
+    };
+    pr.addEventListener('change', aplica);
+    aplica();
   }
 
   function modalFechou(p) {
-    abreModal(
-      '<div class="modal-h"><h3>' + esc(p.nome) + ' fechou</h3>' +
-      '<button class="ico" data-fechar><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>' +
-      '<div class="form-g">' +
-      '<div class="campo"><label for="m-valor">Valor fechado (R$)</label>' +
-      '<input type="number" id="m-valor" step="0.01" min="0" inputmode="decimal" placeholder="8000"></div>' +
-      '<div class="campo"><label for="m-proc">Procedimento</label>' +
-      '<input type="text" id="m-proc" placeholder="Full face, preenchimento labial..." value="' +
-      esc(p.procedimento_interesse || '') + '"></div></div>' +
-      '<button class="btn-full" id="m-ok">Confirmar fechamento</button>'
-    );
+    abreModal(cabecalhoModal(esc(primeiroNome(p.nome)) + ' fechou') +
+      '<div class="form-g">' + camposVenda(p.procedimento_interesse) + '</div>' +
+      '<p class="note" style="margin-top:0;border:none;padding-top:0">O vendido entra na meta hoje. O "entrou hoje" vai para o recebido; parcelas lançam-se depois na ficha.</p>' +
+      '<button class="btn-full" id="m-ok">Confirmar fechamento</button>');
+    ligaFechar(); ligaPrecoCatalogo();
     el('m-valor').focus();
-    el('modal-cx').querySelector('[data-fechar]').addEventListener('click', fechaModal);
     el('m-ok').addEventListener('click', function () {
       var v = parseFloat(el('m-valor').value);
       if (!isFinite(v) || v <= 0) return toast('Informe o valor fechado', true);
       fechaModal();
-      aplicaAcao(p.id, { acao: 'fechou', valor: v, procedimento_fechado: el('m-proc').value });
+      aplicaAcao(p.id, { acao: 'fechou', valor: v, procedimento_fechado: el('m-proc').value,
+        recebido: el('m-rec').value || null, forma: el('m-forma').value }, 'Fechamento registrado');
+    });
+  }
+
+  function modalNaoFechou(p) {
+    abreModal(cabecalhoModal(esc(primeiroNome(p.nome)) + ' não fechou') +
+      '<p class="lead" style="margin-top:0">Se a doutora passou orçamento, registre para o follow-up aparecer na aba Hoje no dia marcado.</p>' +
+      '<div class="form-g"><div class="form-2">' +
+      '<div class="campo"><label for="m-proc">Procedimento orçado</label><input type="text" id="m-proc" list="dl-proc" value="' + esc(p.procedimento_interesse || '') + '"></div>' +
+      '<div class="campo"><label for="m-valor">Valor do orçamento (R$)</label><input type="number" id="m-valor" step="0.01" min="0" inputmode="decimal"></div></div>' +
+      '<div class="campo"><label for="m-prox">Próximo contato</label><input type="date" id="m-prox" value="' + somaDias(hojeISO, 2) + '"></div></div>' +
+      '<button class="btn-full" id="m-ok">Salvar com follow-up</button>' +
+      '<button class="btn-full claro" id="m-sem" style="margin-top:8px">Sem orçamento</button>');
+    ligaFechar(); ligaPrecoCatalogo();
+    el('m-ok').addEventListener('click', function () {
+      fechaModal();
+      aplicaAcao(p.id, { acao: 'nao_fechou', orcamento: {
+        procedimento: el('m-proc').value, valor: el('m-valor').value || null, proximo_contato: el('m-prox').value || null
+      } }, 'Follow-up marcado para ' + dataCurta(el('m-prox').value || somaDias(hojeISO, 2)));
+    });
+    el('m-sem').addEventListener('click', function () { fechaModal(); aplicaAcao(p.id, { acao: 'nao_fechou' }); });
+  }
+
+  function modalRemarcou(p) {
+    abreModal(cabecalhoModal('Remarcar ' + esc(primeiroNome(p.nome))) +
+      '<div class="form-g"><div class="form-2">' +
+      '<div class="campo"><label for="m-data">Nova data</label><input type="date" id="m-data" min="' + hojeISO + '"></div>' +
+      '<div class="campo"><label for="m-hora">Horário</label><input type="time" id="m-hora" value="' + (p.hora_consulta || '') + '"></div>' +
+      '</div></div><button class="btn-full" id="m-ok">Remarcar</button>');
+    ligaFechar();
+    el('m-data').focus();
+    el('m-ok').addEventListener('click', function () {
+      var d = el('m-data').value;
+      if (!d) return toast('Escolha a nova data', true);
+      fechaModal();
+      aplicaAcao(p.id, { acao: 'remarcou', data_consulta: d, hora_consulta: el('m-hora').value || null },
+        'Remarcada para ' + dataCurta(d));
+    });
+  }
+
+  /* ---- follow-ups ---- */
+  function renderFollowUps(lista) {
+    var alvo = el('fu-lista');
+    if (!lista || !lista.length) {
+      alvo.innerHTML = '<div class="vazio"><b>Nenhum follow-up para hoje</b>Os orçamentos de quem veio e não fechou aparecem aqui no dia do próximo contato.</div>';
+      return;
+    }
+    alvo.innerHTML = '';
+    lista.forEach(function (o) { alvo.appendChild(cartaoFollowUp(o, function () { carregaHoje(); carregaPainel(); })); });
+  }
+
+  function cartaoFollowUp(o, depois) {
+    var w = document.createElement('div');
+    w.className = 'hoje-card st-nao_fechou';
+    var atrasado = o.proximo_contato && o.proximo_contato < hojeISO;
+    w.innerHTML = '<div class="hoje-top">' +
+      '<div class="pini" style="background:' + corDoNome(o.nome || '?') + '">' + iniciais(o.nome) + '</div>' +
+      '<div class="pdados"><div class="pnome">' + esc(o.nome) + '</div>' +
+      '<div class="pmeta">' + (o.procedimento ? esc(o.procedimento) : 'Orçamento') +
+      (o.valor ? ' · ' + BRL.format(o.valor) : '') +
+      ' · <span class="' + (atrasado ? 'atrasado' : '') + '">contato ' + dataCurta(o.proximo_contato) + '</span></div></div>' +
+      botaoWa(o.telefone, 'Oi, ' + primeiroNome(o.nome) + '! Tudo bem? Ficou alguma dúvida sobre o ' +
+        (o.procedimento || 'procedimento') + ' que conversamos com a Dra. Geisebel?') + '</div>' +
+      '<div class="acoes q4">' +
+      '<button class="acao forte" style="grid-column:auto" data-f="fechou">Fechou</button>' +
+      '<button class="acao" data-f="adiar">Adiar</button>' +
+      '<button class="acao ruim" data-f="perdeu">Perdeu</button>' +
+      '<button class="acao" data-f="ficha">Ficha</button></div>';
+    w.querySelector('[data-f="fechou"]').addEventListener('click', function () { modalOpoFechou(o, depois); });
+    w.querySelector('[data-f="adiar"]').addEventListener('click', function () { modalAdiar(o, depois); });
+    w.querySelector('[data-f="perdeu"]').addEventListener('click', function () { modalPerdeu(o, depois); });
+    w.querySelector('[data-f="ficha"]').addEventListener('click', function () { abreFicha(o.paciente_id); });
+    return w;
+  }
+
+  function mudaOpo(o, corpo, aviso, depois) {
+    return api('/oportunidades/' + o.id, { method: 'PATCH', body: corpo })
+      .then(function () { toast(aviso); if (depois) depois(); })
+      .catch(function (e) { toast(e.message, true); });
+  }
+
+  function modalOpoFechou(o, depois) {
+    abreModal(cabecalhoModal(esc(primeiroNome(o.nome)) + ' fechou o orçamento') +
+      '<div class="form-g">' + camposVenda(o.procedimento) + '</div>' +
+      '<button class="btn-full" id="m-ok">Confirmar fechamento</button>');
+    ligaFechar();
+    if (o.valor) el('m-valor').value = o.valor;
+    ligaPrecoCatalogo();
+    el('m-ok').addEventListener('click', function () {
+      var v = parseFloat(el('m-valor').value);
+      if (!isFinite(v) || v <= 0) return toast('Informe o valor fechado', true);
+      fechaModal();
+      mudaOpo(o, { status: 'fechou', valor: v, procedimento: el('m-proc').value,
+        recebido: el('m-rec').value || null, forma: el('m-forma').value }, 'Venda registrada', depois);
+    });
+  }
+
+  function modalAdiar(o, depois) {
+    abreModal(cabecalhoModal('Próximo contato') +
+      '<div class="chips" id="m-ad" style="margin-bottom:12px">' +
+      [[1, 'Amanhã'], [3, 'Em 3 dias'], [7, 'Em 1 semana'], [15, 'Em 15 dias']].map(function (x) {
+        return '<button type="button" data-v="' + x[0] + '">' + x[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="form-g"><div class="campo"><label for="m-prox">Ou escolha a data</label><input type="date" id="m-prox" min="' + hojeISO + '"></div></div>' +
+      '<button class="btn-full" id="m-ok">Salvar</button>');
+    ligaFechar();
+    ligaChips('m-ad', function (v) { el('m-prox').value = somaDias(hojeISO, Number(v)); });
+    el('m-ok').addEventListener('click', function () {
+      var d = el('m-prox').value;
+      if (!d) return toast('Escolha quando falar de novo', true);
+      fechaModal();
+      mudaOpo(o, { status: 'follow_up', proximo_contato: d }, 'Próximo contato em ' + dataCurta(d), depois);
+    });
+  }
+
+  function modalPerdeu(o, depois) {
+    var mapa = {};
+    MOTIVOS_PERDA.forEach(function (m) { mapa[m] = m; });
+    abreModal(cabecalhoModal('Por que não fechou?') + chipsHtml('m-mot', mapa, null) +
+      '<div class="form-g" style="margin-top:12px"><div class="campo"><label for="m-obs">Detalhe (opcional)</label><input type="text" id="m-obs"></div></div>' +
+      '<button class="btn-full" id="m-ok">Marcar como perdido</button>');
+    ligaFechar();
+    var motivo = ligaChips('m-mot');
+    el('m-ok').addEventListener('click', function () {
+      if (!motivo()) return toast('Escolha o motivo', true);
+      var txt = motivo() + (el('m-obs').value.trim() ? ': ' + el('m-obs').value.trim() : '');
+      fechaModal();
+      mudaOpo(o, { status: 'perdeu', motivo_perda: txt }, 'Orçamento encerrado', depois);
     });
   }
 
@@ -788,7 +1055,7 @@
       }
       alvo.innerHTML = '';
       r.pacientes.forEach(function (p) { alvo.appendChild(itemPaciente(p)); });
-    }).catch(function (e) { el('plista').innerHTML = '<div class="vazio">' + e.message + '</div>'; });
+    }).catch(function (e) { el('plista').innerHTML = '<div class="vazio">' + esc(e.message) + '</div>'; });
   }
 
   function itemPaciente(p) {
@@ -796,11 +1063,12 @@
     b.className = 'pitem';
     b.innerHTML = '<div class="pini" style="background:' + corDoNome(p.nome) + '">' + iniciais(p.nome) + '</div>' +
       '<div class="pdados"><div class="pnome">' + esc(p.nome) + '</div>' +
-      '<div class="pmeta">' + (ROTULO_ORIGEM[p.origem] || p.origem) + ' · contato ' + dataCurta(p.data_contato) +
+      '<div class="pmeta">' + (ROTULO_ORIGEM[p.origem] || p.origem) +
+      (p.indicado_por ? ' (' + esc(p.indicado_por) + ')' : '') + ' · contato ' + dataCurta(p.data_contato) +
       (p.data_consulta ? ' · consulta ' + dataCurta(p.data_consulta) : '') + '</div></div>' +
       '<div class="pdir"><span class="tag tag-' + p.status + '">' + (ROTULO_STATUS[p.status] || p.status) + '</span>' +
       (p.fechou && p.valor ? '<span class="pvalor">' + BRL.format(p.valor) + '</span>' : '') + '</div>';
-    b.addEventListener('click', function () { modalPaciente(p); });
+    b.addEventListener('click', function () { abreFicha(p.id); });
     return b;
   }
 
@@ -810,72 +1078,212 @@
     }).join('');
   }
 
-  function modalPaciente(p) {
-    var novo = !p;
-    p = p || { origem: 'trafego', data_contato: hojeISO };
-    abreModal(
-      '<div class="modal-h"><h3>' + (novo ? 'Novo lead' : esc(p.nome)) + '</h3>' +
-      '<button class="ico" data-fechar><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>' +
+  /** Cadastro rápido: nome, WhatsApp e origem. Consulta já marcada é opcional. */
+  function modalNovoLead() {
+    abreModal(cabecalhoModal('Novo lead') +
       '<div class="form-g">' +
-        '<div class="campo"><label for="f-nome">Nome *</label><input type="text" id="f-nome" value="' + esc(p.nome || '') + '" autocomplete="off"></div>' +
-        '<div class="form-2">' +
-          '<div class="campo"><label for="f-tel">Telefone</label><input type="tel" id="f-tel" inputmode="tel" value="' + esc(p.telefone || '') + '"></div>' +
-          '<div class="campo"><label for="f-org">Origem *</label><select id="f-org">' + opcoes(ROTULO_ORIGEM, p.origem) + '</select></div>' +
-        '</div>' +
-        '<div class="campo"><label for="f-pi">Procedimento de interesse</label><input type="text" id="f-pi" value="' + esc(p.procedimento_interesse || '') + '"></div>' +
-        (novo ? '' :
-        '<div class="form-2">' +
-          '<div class="campo"><label for="f-dc">Data do contato</label><input type="date" id="f-dc" value="' + (p.data_contato || '') + '"></div>' +
-          '<div class="campo"><label for="f-cons">Data da consulta</label><input type="date" id="f-cons" value="' + (p.data_consulta || '') + '"></div>' +
-        '</div>' +
-        '<div class="form-2">' +
-          '<div class="campo"><label for="f-pf">Procedimento fechado</label><input type="text" id="f-pf" value="' + esc(p.procedimento_fechado || '') + '"></div>' +
-          '<div class="campo"><label for="f-val">Valor (R$)</label><input type="number" id="f-val" step="0.01" min="0" inputmode="decimal" value="' + (p.valor === null || p.valor === undefined ? '' : p.valor) + '"></div>' +
-        '</div>' +
-        '<div class="campo"><label for="f-ret">Retorno marcado para</label><input type="date" id="f-ret" value="' + (p.data_retorno || '') + '"></div>' +
-        '<div class="campo"><label for="f-obs">Observação</label><textarea id="f-obs">' + esc(p.observacao || '') + '</textarea></div>') +
+        '<div class="campo"><label for="f-nome">Nome <span class="obrig">*</span></label><input type="text" id="f-nome" autocomplete="off"></div>' +
+        '<div class="campo"><label for="f-tel">WhatsApp</label><input type="tel" id="f-tel" inputmode="tel" placeholder="(17) 99999-9999"></div>' +
+        '<div class="campo"><label>De onde veio? <span class="obrig">*</span></label>' + chipsHtml('f-org', ROTULO_ORIGEM, null) + '</div>' +
+        '<div class="campo" id="f-ind-box" hidden><label for="f-ind">Indicada por <span class="obrig">*</span></label><input type="text" id="f-ind" placeholder="Nome de quem indicou"></div>' +
+        '<details class="mais"><summary>Já marcou consulta?</summary><div class="form-2">' +
+          '<div class="campo"><label for="f-cons">Data da consulta</label><input type="date" id="f-cons" min="' + hojeISO + '"></div>' +
+          '<div class="campo"><label for="f-hora">Horário</label><input type="time" id="f-hora"></div></div>' +
+          '<div class="campo" style="margin-top:11px"><label for="f-pi">Procedimento de interesse</label><input type="text" id="f-pi" list="dl-proc"></div>' +
+        '</details>' +
       '</div>' +
-      (novo ? '' : '<p class="note" style="margin-top:0;border:none;padding-top:0">Compareceu e fechou se marcam na aba Hoje, com um toque.</p>') +
-      '<button class="btn-full" id="f-ok">' + (novo ? 'Cadastrar lead' : 'Salvar alterações') + '</button>'
-    );
+      '<button class="btn-full" id="f-ok">Cadastrar lead</button>');
+    ligaFechar();
     el('f-nome').focus();
-    el('modal-cx').querySelector('[data-fechar]').addEventListener('click', fechaModal);
+    var origem = ligaChips('f-org', function (v) { el('f-ind-box').hidden = v !== 'indicacao'; });
 
     el('f-ok').addEventListener('click', function () {
       var corpo = {
-        nome: el('f-nome').value,
-        telefone: el('f-tel').value,
-        origem: el('f-org').value,
-        procedimento_interesse: el('f-pi').value
+        nome: el('f-nome').value, telefone: el('f-tel').value, origem: origem(),
+        indicado_por: el('f-ind').value, data_consulta: el('f-cons').value || null,
+        hora_consulta: el('f-hora').value || null, procedimento_interesse: el('f-pi').value
       };
       if (!corpo.nome.trim()) return toast('O nome é obrigatório', true);
-      if (!novo) {
-        corpo.data_contato = el('f-dc').value || undefined;
-        corpo.data_consulta = el('f-cons').value || null;
-        corpo.data_retorno = el('f-ret').value || null;
-        corpo.procedimento_fechado = el('f-pf').value;
-        corpo.observacao = el('f-obs').value;
-        var v = el('f-val').value;
-        corpo.valor = v === '' ? null : v;
-      }
-      var req = novo
-        ? api('/pacientes', { method: 'POST', body: corpo })
-        : api('/pacientes/' + p.id, { method: 'PATCH', body: corpo });
-
+      if (!corpo.origem) return toast('Escolha de onde a paciente veio', true);
+      if (corpo.origem === 'indicacao' && !corpo.indicado_por.trim()) return toast('Diga quem indicou', true);
       el('f-ok').disabled = true;
-      req.then(function () {
+      api('/pacientes', { method: 'POST', body: corpo }).then(function () {
         fechaModal();
-        toast(novo ? 'Lead cadastrado' : 'Paciente atualizado');
-        carregaPacientes();
+        toast('Lead cadastrado');
+        carregaPacientes(); carregaPainel();
+      }).catch(function (e) { el('f-ok').disabled = false; toast(e.message, true); });
+    });
+  }
+
+  /** Ficha: dados, orçamentos e recebimentos da paciente. */
+  function abreFicha(id) {
+    api('/pacientes/' + id).then(function (r) { modalFicha(r); }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function modalFicha(r) {
+    var p = r.paciente;
+    var vazio = function (v) { return v === null || v === undefined ? '' : v; };
+    var opos = r.oportunidades.map(function (o) {
+      return '<div class="mini"><div class="mt">' + (o.procedimento ? esc(o.procedimento) : 'Orçamento') +
+        (o.valor ? ' · ' + BRL.format(o.valor) : '') +
+        '<small>' + (o.status === 'perdeu' ? esc(o.motivo_perda || '') :
+          o.status === 'fechou' ? 'fechou em ' + dataCurta(o.data_fechamento) :
+          o.proximo_contato ? 'próximo contato ' + dataCurta(o.proximo_contato) : 'sem data de contato') + '</small></div>' +
+        '<span class="tag tag-' + o.status + '">' + ROTULO_OPO[o.status] + '</span>' +
+        (o.status === 'em_aberto' || o.status === 'follow_up'
+          ? '<button class="btn peq" data-opo="' + o.id + '">Atualizar</button>' : '') + '</div>';
+    }).join('') || '<p class="note" style="margin:0;border:none;padding:0">Nenhum orçamento.</p>';
+    var recs = r.recebimentos.map(function (x) {
+      return '<div class="mini"><div class="mt">' + BRL2.format(x.valor) + '<small>' + dataCurta(x.data) +
+        (x.forma ? ' · ' + esc(x.forma) : '') + (x.descricao ? ' · ' + esc(x.descricao) : '') + '</small></div>' +
+        '<button class="btn peq" data-rec-del="' + x.id + '">Excluir</button></div>';
+    }).join('') || '<p class="note" style="margin:0;border:none;padding:0">Nada recebido ainda.</p>';
+
+    abreModal(cabecalhoModal(esc(p.nome)) +
+      '<div style="display:flex;gap:8px;align-items:center;margin:-6px 0 14px">' +
+        '<span class="tag tag-' + p.status + '">' + (ROTULO_STATUS[p.status] || p.status) + '</span>' +
+        botaoWa(p.telefone, 'Oi, ' + primeiroNome(p.nome) + '!') + '</div>' +
+      '<div class="form-g">' +
+        '<div class="campo"><label for="f-nome">Nome <span class="obrig">*</span></label><input type="text" id="f-nome" value="' + esc(p.nome) + '" autocomplete="off"></div>' +
+        '<div class="form-2">' +
+          '<div class="campo"><label for="f-tel">WhatsApp</label><input type="tel" id="f-tel" inputmode="tel" value="' + esc(p.telefone || '') + '"></div>' +
+          '<div class="campo"><label for="f-org">Origem <span class="obrig">*</span></label><select id="f-org">' + opcoes(ROTULO_ORIGEM, p.origem) + '</select></div>' +
+        '</div>' +
+        '<div class="campo" id="f-ind-box"' + (p.origem === 'indicacao' ? '' : ' hidden') + '><label for="f-ind">Indicada por</label><input type="text" id="f-ind" value="' + esc(p.indicado_por || '') + '"></div>' +
+        '<div class="campo"><label for="f-pi">Procedimento de interesse</label><input type="text" id="f-pi" list="dl-proc" value="' + esc(p.procedimento_interesse || '') + '"></div>' +
+        '<div class="form-2">' +
+          '<div class="campo"><label for="f-cons">Data da consulta</label><input type="date" id="f-cons" value="' + (p.data_consulta || '') + '"></div>' +
+          '<div class="campo"><label for="f-hora">Horário</label><input type="time" id="f-hora" value="' + (p.hora_consulta || '') + '"></div>' +
+        '</div>' +
+        '<details class="mais"' + (p.fechou ? ' open' : '') + '><summary>Venda, retorno e pacote</summary><div class="form-g">' +
+          '<div class="form-2">' +
+            '<div class="campo"><label for="f-pf">Procedimento fechado</label><input type="text" id="f-pf" list="dl-proc" value="' + esc(p.procedimento_fechado || '') + '"></div>' +
+            '<div class="campo"><label for="f-val">Valor (R$)</label><input type="number" id="f-val" step="0.01" min="0" inputmode="decimal" value="' + vazio(p.valor) + '"></div>' +
+          '</div>' +
+          '<div class="form-2">' +
+            '<div class="campo"><label for="f-df">Data da venda</label><input type="date" id="f-df" value="' + (p.data_fechamento || '') + '"></div>' +
+            '<div class="campo"><label for="f-ret">Retorno previsto</label><input type="date" id="f-ret" value="' + (p.data_retorno || '') + '"></div>' +
+          '</div>' +
+          '<div class="form-2">' +
+            '<div class="campo"><label for="f-sc">Sessões do pacote</label><input type="number" id="f-sc" min="0" step="1" value="' + vazio(p.sessoes_contratadas) + '"></div>' +
+            '<div class="campo"><label for="f-sf">Sessões feitas</label><input type="number" id="f-sf" min="0" step="1" value="' + vazio(p.sessoes_feitas) + '"></div>' +
+          '</div></div></details>' +
+        '<details class="mais"><summary>Mais dados</summary><div class="form-g">' +
+          '<div class="form-2">' +
+            '<div class="campo"><label for="f-dc">Data do contato</label><input type="date" id="f-dc" value="' + (p.data_contato || '') + '"></div>' +
+            '<div class="campo"><label for="f-nasc">Nascimento</label><input type="date" id="f-nasc" value="' + (p.data_nascimento || '') + '"></div>' +
+          '</div>' +
+          '<div class="campo"><label for="f-obs">Observação</label><textarea id="f-obs">' + esc(p.observacao || '') + '</textarea></div>' +
+        '</div></details>' +
+      '</div>' +
+      '<button class="btn-full" id="f-ok">Salvar alterações</button>' +
+      '<div class="ficha-sec" style="margin-top:16px"><h4>Orçamentos<span class="sp"></span><button class="btn peq" id="f-nova-opo">Novo orçamento</button></h4>' + opos + '</div>' +
+      '<div class="ficha-sec"><h4>Recebimentos<span class="sp"></span><button class="btn peq" id="f-novo-rec">Lançar</button></h4>' + recs + '</div>' +
+      (p.resolvido_por ? '<p class="note" style="border:none;padding:0">Último resultado marcado por ' + esc(p.resolvido_por) + '.</p>' : ''));
+
+    ligaFechar();
+    var reabre = function () { abreFicha(p.id); carregaPainel(); if (abaAtual === 'pacientes') carregaPacientes(); };
+    el('f-org').addEventListener('change', function () { el('f-ind-box').hidden = this.value !== 'indicacao'; });
+
+    el('f-ok').addEventListener('click', function () {
+      var corpo = {
+        nome: el('f-nome').value, telefone: el('f-tel').value, origem: el('f-org').value,
+        indicado_por: el('f-ind').value, procedimento_interesse: el('f-pi').value,
+        data_consulta: el('f-cons').value || null, hora_consulta: el('f-hora').value || null,
+        procedimento_fechado: el('f-pf').value, data_retorno: el('f-ret').value || null,
+        sessoes_contratadas: el('f-sc').value === '' ? null : el('f-sc').value,
+        sessoes_feitas: el('f-sf').value === '' ? 0 : el('f-sf').value,
+        data_contato: el('f-dc').value || undefined, data_nascimento: el('f-nasc').value || null,
+        observacao: el('f-obs').value
+      };
+      var v = el('f-val').value;
+      corpo.valor = v === '' ? null : v;
+      if (el('f-df').value) corpo.data_fechamento = el('f-df').value;
+      if (!corpo.nome.trim()) return toast('O nome é obrigatório', true);
+      el('f-ok').disabled = true;
+      api('/pacientes/' + p.id, { method: 'PATCH', body: corpo }).then(function () {
+        fechaModal();
+        toast('Paciente atualizada');
+        if (abaAtual === 'pacientes') carregaPacientes();
+        if (abaAtual === 'hoje') carregaHoje();
         carregaPainel();
-      }).catch(function (e) {
-        el('f-ok').disabled = false;
-        toast(e.message, true);
+      }).catch(function (e) { el('f-ok').disabled = false; toast(e.message, true); });
+    });
+
+    el('f-nova-opo').addEventListener('click', function () { modalNovaOpo(p, reabre); });
+    el('f-novo-rec').addEventListener('click', function () { modalRecebimento(p, reabre); });
+    el('modal-cx').querySelectorAll('[data-opo]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var o = r.oportunidades.filter(function (x) { return String(x.id) === b.dataset.opo; })[0];
+        o.nome = p.nome; o.telefone = p.telefone;
+        modalAtualizaOpo(o, reabre);
+      });
+    });
+    el('modal-cx').querySelectorAll('[data-rec-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.confirma !== '1') { b.dataset.confirma = '1'; b.textContent = 'Confirmar'; return; }
+        api('/recebimentos/' + b.dataset.recDel, { method: 'DELETE' })
+          .then(function () { toast('Recebimento excluído'); reabre(); })
+          .catch(function (e) { toast(e.message, true); });
       });
     });
   }
 
-  el('b-novo').addEventListener('click', function () { modalPaciente(null); });
+  function modalAtualizaOpo(o, depois) {
+    abreModal(cabecalhoModal('Orçamento de ' + esc(primeiroNome(o.nome))) +
+      '<div class="acoes" style="margin-bottom:8px">' +
+      '<button class="acao forte" data-f="fechou">Fechou</button>' +
+      '<button class="acao" data-f="adiar">Adiar contato</button>' +
+      '<button class="acao ruim" data-f="perdeu">Perdeu</button></div>');
+    ligaFechar();
+    el('modal-cx').querySelector('[data-f="fechou"]').addEventListener('click', function () { modalOpoFechou(o, depois); });
+    el('modal-cx').querySelector('[data-f="adiar"]').addEventListener('click', function () { modalAdiar(o, depois); });
+    el('modal-cx').querySelector('[data-f="perdeu"]').addEventListener('click', function () { modalPerdeu(o, depois); });
+  }
+
+  function modalNovaOpo(p, depois) {
+    abreModal(cabecalhoModal('Novo orçamento') +
+      '<div class="form-g"><div class="form-2">' +
+      '<div class="campo"><label for="m-proc">Procedimento</label><input type="text" id="m-proc" list="dl-proc" value="' + esc(p.procedimento_interesse || '') + '"></div>' +
+      '<div class="campo"><label for="m-valor">Valor (R$)</label><input type="number" id="m-valor" step="0.01" min="0" inputmode="decimal"></div></div>' +
+      '<div class="campo"><label for="m-prox">Próximo contato</label><input type="date" id="m-prox" value="' + somaDias(hojeISO, 2) + '"></div></div>' +
+      '<button class="btn-full" id="m-ok">Salvar orçamento</button>');
+    ligaFechar(); ligaPrecoCatalogo();
+    el('m-ok').addEventListener('click', function () {
+      api('/oportunidades', { method: 'POST', body: {
+        paciente_id: p.id, procedimento: el('m-proc').value, valor: el('m-valor').value || null,
+        proximo_contato: el('m-prox').value || null
+      } }).then(function () { toast('Orçamento salvo'); depois(); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+  }
+
+  /** Dinheiro que entrou. Sem paciente, fica como entrada avulsa. */
+  function modalRecebimento(p, depois) {
+    abreModal(cabecalhoModal(p ? 'Recebimento de ' + esc(primeiroNome(p.nome)) : 'Lançar recebimento') +
+      '<div class="form-g"><div class="form-2">' +
+      '<div class="campo"><label for="m-rv">Valor (R$)</label><input type="number" id="m-rv" step="0.01" min="0" inputmode="decimal"></div>' +
+      '<div class="campo"><label for="m-rd">Data em que entrou</label><input type="date" id="m-rd" value="' + hojeISO + '"></div></div>' +
+      '<div class="form-2"><div class="campo"><label for="m-forma">Forma</label><select id="m-forma">' +
+      '<option value="">—</option><option>Pix</option><option>Cartão de crédito</option><option>Cartão de débito</option>' +
+      '<option>Dinheiro</option><option>Boleto</option></select></div>' +
+      '<div class="campo"><label for="m-rdesc">Descrição</label><input type="text" id="m-rdesc" placeholder="' + (p ? 'Parcela 2 de 3' : 'Paciente X, parcela...') + '"></div></div></div>' +
+      '<button class="btn-full" id="m-ok">Salvar recebimento</button>');
+    ligaFechar();
+    el('m-rv').focus();
+    el('m-ok').addEventListener('click', function () {
+      var v = parseFloat(el('m-rv').value);
+      if (!isFinite(v) || v <= 0) return toast('Informe o valor', true);
+      api('/recebimentos', { method: 'POST', body: {
+        paciente_id: p ? p.id : null, valor: v, data: el('m-rd').value, forma: el('m-forma').value, descricao: el('m-rdesc').value
+      } }).then(function () {
+        toast('Recebimento lançado');
+        if (depois) depois(); else { fechaModal(); carregaPainel(); }
+      }).catch(function (e) { toast(e.message, true); });
+    });
+  }
+
+  el('b-novo').addEventListener('click', modalNovoLead);
   el('busca').addEventListener('input', function () {
     clearTimeout(tBusca);
     tBusca = setTimeout(carregaPacientes, 320);
@@ -883,6 +1291,97 @@
   el('f-status').addEventListener('change', carregaPacientes);
   el('f-origem').addEventListener('change', carregaPacientes);
   el('b-csv').addEventListener('click', function () { location.href = '/api/csv'; });
+
+  /* ================= RETORNOS ================= */
+  function carregaRetornos() {
+    carregaCatalogo().then(renderCatalogo);
+    api('/retornos').then(function (r) {
+      var alvo = el('ret-lista');
+      if (!r.retornos.length) {
+        alvo.innerHTML = '<div class="vazio"><b>Nenhum retorno na janela</b>Quando uma paciente fecha um procedimento com intervalo no catálogo, o retorno aparece aqui.</div>';
+      } else {
+        alvo.innerHTML = '';
+        r.retornos.forEach(function (x) {
+          var atrasado = x.data_retorno < r.hoje;
+          var w = document.createElement('div');
+          w.className = 'pitem';
+          w.innerHTML = '<div class="pini" style="background:' + corDoNome(x.nome) + '">' + iniciais(x.nome) + '</div>' +
+            '<div class="pdados"><div class="pnome">' + esc(x.nome) + '</div>' +
+            '<div class="pmeta">' + (x.procedimento ? esc(x.procedimento) + ' · ' : '') +
+            '<span class="' + (atrasado ? 'atrasado' : '') + '">' + (atrasado ? 'devia voltar em ' : 'volta em ') + dataCurta(x.data_retorno) + '</span></div></div>' +
+            '<div class="pdir">' + botaoWa(x.telefone, 'Oi, ' + primeiroNome(x.nome) + '! Já está na época do retorno do seu ' +
+              (x.procedimento || 'procedimento') + ' com a Dra. Geisebel. Vamos agendar?') + '</div>';
+          w.querySelector('.pdados').addEventListener('click', function () { abreFicha(x.id); });
+          alvo.appendChild(w);
+        });
+      }
+
+      var pac = el('pac-lista');
+      if (!r.pacotes.length) {
+        pac.innerHTML = '<div class="vazio"><b>Nenhum pacote em aberto</b>Pacotes com mais de 1 sessão aparecem aqui até a última.</div>';
+        return;
+      }
+      pac.innerHTML = '';
+      r.pacotes.forEach(function (x) {
+        var w = document.createElement('div');
+        w.className = 'pitem';
+        w.innerHTML = '<div class="pdados"><div class="pnome">' + esc(x.nome) + '</div>' +
+          '<div class="pmeta">' + esc(x.procedimento || 'Pacote') + ' · ' + x.sessoes_feitas + '/' + x.sessoes_contratadas + ' sessões</div>' +
+          '<div class="sbar"><i style="width:' + Math.round(x.sessoes_feitas / x.sessoes_contratadas * 100) + '%"></i></div></div>' +
+          '<div class="pdir"><button class="btn peq">+1 sessão</button></div>';
+        w.querySelector('button').addEventListener('click', function () {
+          api('/pacientes/' + x.id + '/sessao', { method: 'POST', body: { delta: 1 } })
+            .then(function () { toast('Sessão registrada'); carregaRetornos(); })
+            .catch(function (e) { toast(e.message, true); });
+        });
+        pac.appendChild(w);
+      });
+    }).catch(function (e) { el('ret-lista').innerHTML = '<div class="vazio">' + esc(e.message) + '</div>'; });
+  }
+
+  function renderCatalogo() {
+    var alvo = el('proc-lista');
+    if (!CAT.length) { alvo.innerHTML = '<div class="vazio"><b>Catálogo vazio</b>Cadastre os procedimentos da clínica.</div>'; return; }
+    alvo.innerHTML = '';
+    CAT.forEach(function (c) {
+      var b = document.createElement('button');
+      b.className = 'pitem';
+      b.style.opacity = c.ativo ? '' : '.55';
+      b.innerHTML = '<div class="pdados"><div class="pnome">' + esc(c.nome) + (c.ativo ? '' : ' (inativo)') + '</div>' +
+        '<div class="pmeta">' + (c.sessoes > 1 ? c.sessoes + ' sessões · ' : '') +
+        (c.retorno_dias ? 'retorno em ' + c.retorno_dias + ' dias' : '<span class="atrasado">sem intervalo de retorno</span>') + '</div></div>' +
+        '<div class="pdir"><span class="pvalor">' + (c.preco ? BRL.format(c.preco) : '—') + '</span></div>';
+      b.addEventListener('click', function () { modalProcedimento(c); });
+      alvo.appendChild(b);
+    });
+  }
+
+  function modalProcedimento(c) {
+    var novo = !c;
+    c = c || { sessoes: 1, ativo: true };
+    abreModal(cabecalhoModal(novo ? 'Novo procedimento' : esc(c.nome)) +
+      '<div class="form-g">' +
+      '<div class="campo"><label for="c-nome">Nome</label><input type="text" id="c-nome" value="' + esc(c.nome || '') + '"></div>' +
+      '<div class="form-2">' +
+        '<div class="campo"><label for="c-preco">Preço (R$)</label><input type="number" id="c-preco" step="0.01" min="0" value="' + (c.preco === null || c.preco === undefined ? '' : c.preco) + '"></div>' +
+        '<div class="campo"><label for="c-ses">Sessões do pacote</label><input type="number" id="c-ses" step="1" min="1" value="' + (c.sessoes || 1) + '"></div>' +
+      '</div>' +
+      '<div class="form-2">' +
+        '<div class="campo"><label for="c-ret">Retorno em (dias)</label><input type="number" id="c-ret" step="1" min="0" placeholder="ex.: 135 = 4 a 5 meses" value="' + (c.retorno_dias || '') + '"></div>' +
+        '<div class="campo"><label for="c-ativo">Situação</label><select id="c-ativo"><option value="true"' + (c.ativo ? ' selected' : '') + '>Ativo</option><option value="false"' + (c.ativo ? '' : ' selected') + '>Inativo</option></select></div>' +
+      '</div></div>' +
+      '<button class="btn-full" id="c-ok">' + (novo ? 'Adicionar' : 'Salvar') + '</button>');
+    ligaFechar();
+    el('c-ok').addEventListener('click', function () {
+      var corpo = { nome: el('c-nome').value, preco: el('c-preco').value || null, sessoes: el('c-ses').value || 1,
+        retorno_dias: el('c-ret').value || null, ativo: el('c-ativo').value === 'true' };
+      if (!corpo.nome.trim()) return toast('Dê um nome', true);
+      api(novo ? '/procedimentos' : '/procedimentos/' + c.id, { method: novo ? 'POST' : 'PATCH', body: corpo })
+        .then(function () { fechaModal(); toast('Catálogo atualizado'); carregaCatalogo().then(renderCatalogo); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+  }
+  el('b-novo-proc').addEventListener('click', function () { modalProcedimento(null); });
 
   /* ================= DIA ================= */
   function carregaDias() {
@@ -965,7 +1464,8 @@
       ' · Fechamento: ' + pctTxt(m.taxa_fechamento) + '\n' +
       'Ticket: ' + dinTxt(m.ticket_medio) + ' · CPL: ' + (m.cpl ? BRL2.format(m.cpl) : '—') +
       ' · CAC: ' + dinTxt(m.cac) + '\n' +
-      'Investido: ' + BRL.format(m.investimento) + ' · Retorno: ' + (m.retorno_trafego ? N1.format(m.retorno_trafego) + 'x' : '—') + '\n\n' +
+      'Investido: ' + BRL.format(m.investimento) + ' · Retorno: ' + (m.retorno_trafego ? N1.format(m.retorno_trafego) + 'x' : '—') + '\n' +
+      'Vendido: ' + BRL.format(m.vendido) + ' · Recebido: ' + BRL.format(m.recebido) + '\n\n' +
       'ONTEM (' + dataCurta(P.ontem) + ')\n' +
       'Leads: ' + o.leads + ' · Agendados: ' + o.agendados + ' · Consultas: ' + o.consultas +
       ' · Fecharam: ' + o.fecharam + ' (' + BRL.format(o.faturamento) + ')';
@@ -990,6 +1490,7 @@
   el('f-origem').innerHTML = '<option value="">Todas as origens</option>' + opcoes(ROTULO_ORIGEM, null);
 
   montaNav();
+  carregaCatalogo();
   vaPara('painel');
   carregaSim();
   carregaPainel().catch(function (e) {

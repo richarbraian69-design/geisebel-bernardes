@@ -69,3 +69,76 @@ INSERT INTO config (chave, valor) VALUES
   ('meta_cpl',           '18'),
   ('anotacao',           '')
 ON CONFLICT (chave) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- CRM v2 (analise do Clinicorp, 04/12/2026): comparecimento, origem,
+-- follow-up, vendido x recebido, retornos e catalogo de procedimentos.
+-- Tudo idempotente: colunas novas nascem nulas e nada existente muda de valor.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS hora_consulta       TIME;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS confirmado          BOOLEAN;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS remarcacoes         INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS indicado_por        TEXT;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS data_nascimento     DATE;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS data_fechamento     DATE;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS sessoes_contratadas INTEGER;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS sessoes_feitas      INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS resolvido_por       TEXT;
+CREATE INDEX IF NOT EXISTS idx_pac_fechamento ON pacientes (data_fechamento);
+
+-- Venda conta na data em que fechou. Os fechamentos antigos fecharam na consulta.
+UPDATE pacientes SET data_fechamento = data_consulta
+ WHERE fechou IS TRUE AND data_fechamento IS NULL AND data_consulta IS NOT NULL;
+
+-- Orcamento feito na avaliacao. Fechou ou Perdeu encerra; o resto pede contato.
+CREATE TABLE IF NOT EXISTS oportunidades (
+  id              SERIAL PRIMARY KEY,
+  paciente_id     INTEGER NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
+  procedimento    TEXT,
+  valor           NUMERIC(10,2),
+  status          TEXT NOT NULL DEFAULT 'em_aberto',
+  motivo_perda    TEXT,
+  proximo_contato DATE,
+  data_fechamento DATE,
+  conta_venda     BOOLEAN NOT NULL DEFAULT false,
+  criado_por      TEXT,
+  criado_em       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  atualizado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_opo_paciente ON oportunidades (paciente_id);
+CREATE INDEX IF NOT EXISTS idx_opo_contato  ON oportunidades (proximo_contato);
+
+-- Dinheiro que entrou, na data em que entrou (separado da venda).
+CREATE TABLE IF NOT EXISTS recebimentos (
+  id          SERIAL PRIMARY KEY,
+  paciente_id INTEGER REFERENCES pacientes(id) ON DELETE SET NULL,
+  data        DATE NOT NULL,
+  valor       NUMERIC(10,2) NOT NULL,
+  forma       TEXT,
+  descricao   TEXT,
+  criado_por  TEXT,
+  criado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_rec_data ON recebimentos (data);
+CREATE INDEX IF NOT EXISTS idx_rec_paciente ON recebimentos (paciente_id);
+
+-- Catalogo unico de procedimentos: preco, sessoes do pacote e intervalo de retorno.
+CREATE TABLE IF NOT EXISTS procedimentos (
+  id            SERIAL PRIMARY KEY,
+  nome          TEXT NOT NULL UNIQUE,
+  preco         NUMERIC(10,2),
+  sessoes       INTEGER NOT NULL DEFAULT 1,
+  retorno_dias  INTEGER,
+  ativo         BOOLEAN NOT NULL DEFAULT true,
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Ponto de partida. So a toxina tem intervalo definido (4 a 5 meses, da analise);
+-- os outros ficam sem retorno ate a clinica informar.
+INSERT INTO procedimentos (nome, retorno_dias) VALUES
+  ('Toxina botulínica', 135),
+  ('Preenchimento', NULL),
+  ('Bioestimulador de colágeno', NULL),
+  ('Full face', NULL)
+ON CONFLICT (nome) DO NOTHING;

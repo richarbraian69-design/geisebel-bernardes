@@ -4,7 +4,7 @@
    - navegacao: rede primeiro, cache so como reserva
    - estatico do proprio site: cache primeiro, atualizando por tras            */
 
-const VERSION = 'metas-v4';
+const VERSION = 'metas-v5';
 const SHELL   = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 

@@ -33,9 +33,17 @@ demais ou com uma referência não resolvida. Ele nunca imprime o valor.
 
 - **Painel** — ritmo do mês, taxas medidas contra a meta, funil, faturamento por
   origem, onde estamos, simulador, alavancas, cenários, mês a mês e a anotação.
-- **Hoje** — consultas do dia, resolvidas em dois toques (Compareceu, Faltou,
-  Fechou, Veio e não fechou).
-- **Pacientes** — busca, filtro por status e origem, novo lead e edição.
+- **Hoje** — consultas do dia por horário, um toque por paciente (Confirmou,
+  Veio, Faltou, Remarcou) e depois Fechou ou Não fechou. A cor do cartão é o
+  status. Embaixo, os follow-ups de orçamento do dia, com botão de WhatsApp.
+- **Pacientes** — busca (também por quem indicou), cadastro rápido de lead
+  (nome, WhatsApp e origem obrigatória; indicação pede quem indicou) e a ficha
+  com orçamentos (Em aberto, Follow-up, Fechou, Perdeu com motivo) e
+  recebimentos.
+- **Retornos** — retornos vencidos e dos próximos 30 dias, pacotes com sessões
+  por fazer (+1 sessão) e o catálogo de procedimentos (preço, sessões, intervalo
+  de retorno). Ao fechar um procedimento do catálogo, o retorno e o pacote são
+  preenchidos sozinhos.
 - **Dia** — investimento e leads do tráfego de cada dia.
 - **/taxas.html?t=TOKEN** — só as taxas, sem nome e sem telefone.
 
@@ -63,6 +71,13 @@ Duas datas diferentes governam o funil, de propósito:
 
 Quando não há denominador, a taxa vem `null` e a tela mostra um traço, nunca
 zero. Consultas marcadas sem resultado não entram no comparecimento.
+
+**Vendido x recebido.** A venda conta na data em que fechou (`data_fechamento`),
+que pode ser dias depois da consulta, quando o orçamento fecha no follow-up. O
+recebido é a tabela `recebimentos`, pela data em que o dinheiro entrou. A meta
+mede o vendido. Um segundo procedimento do mesmo paciente fechado por orçamento
+conta pela própria oportunidade (`conta_venda`), sem mexer na venda anterior.
+A taxa de fechamento continua olhando as consultas do período.
 
 **Faturamento do mês** soma só os fechamentos. A consulta de quem compareceu e
 não fechou (R$ 150 por padrão) aparece num card separado, fora da meta.

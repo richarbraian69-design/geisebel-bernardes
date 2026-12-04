@@ -28,6 +28,7 @@
     <button class="rail-b on" data-ir="painel" title="Painel"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></button>
     <button class="rail-b" data-ir="hoje" title="Hoje"><svg viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"/></svg></button>
     <button class="rail-b" data-ir="pacientes" title="Pacientes"><svg viewBox="0 0 24 24"><path d="M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M22 20v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></button>
+    <button class="rail-b" data-ir="retornos" title="Retornos"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button>
     <button class="rail-b" data-ir="dia" title="Dia"><svg viewBox="0 0 24 24"><path d="M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z"/></svg></button>
     <div class="rail-sp"></div>
     <button class="rail-b" id="b-sair" title="Sair"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
@@ -114,7 +115,7 @@
         <!-- faturamento por origem -->
         <section class="card c4">
           <div class="card-h"><h3>Por origem</h3></div>
-          <p class="lead">De onde vem o faturamento do mês.</p>
+          <p class="lead">O funil do mês de cada origem e quanto custou cada etapa do Anúncio Meta.</p>
           <div id="origens"></div>
         </section>
 
@@ -217,6 +218,19 @@
           <p class="note" id="chart-note"></p>
         </section>
 
+        <!-- vendido x recebido -->
+        <section class="card c8">
+          <div class="card-h"><h3>Vendido x recebido</h3><div class="sp"></div>
+            <button class="btn" id="b-receb"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Lançar recebimento</button></div>
+          <p class="lead">Vendido conta na data em que a paciente fechou; recebido, na data em que o dinheiro entrou. A meta mede o vendido.</p>
+          <div class="stats">
+            <div class="stat"><div class="k">Vendido no mês</div><div class="v" id="vr-vend">—</div><div class="d" id="vr-vend-d">—</div></div>
+            <div class="stat"><div class="k">Recebido no mês</div><div class="v" id="vr-rec">—</div><div class="d" id="vr-rec-d">—</div></div>
+            <div class="stat"><div class="k">Ticket médio</div><div class="v" id="vr-tk">—</div><div class="d">vendido ÷ vendas</div></div>
+            <div class="stat"><div class="k">Últimos 7 dias</div><div class="v" id="vr-7">—</div><div class="d" id="vr-7-d">—</div></div>
+          </div>
+        </section>
+
         <!-- anotação -->
         <section class="card c12">
           <div class="card-h"><h3>Anotação do mês</h3></div>
@@ -234,8 +248,15 @@
           <div class="card-h"><h3 id="hoje-titulo">Consultas de hoje</h3><div class="sp"></div>
             <input type="date" class="filtro" id="hoje-data" style="font-family:inherit">
           </div>
-          <p class="lead">Dois toques resolvem a consulta. "Fechou" pede o valor e o procedimento.</p>
+          <p class="lead">Um toque por paciente: Confirmou, Veio, Faltou ou Remarcou. Depois do "Veio", diga se fechou. A cor do cartão é o status.</p>
+          <div class="resumo-hoje" id="hoje-resumo"></div>
           <div id="hoje-lista"><div class="carregando">Carregando...</div></div>
+        </section>
+
+        <section class="card c12">
+          <div class="card-h"><h3>Follow-ups de hoje</h3></div>
+          <p class="lead">Orçamentos com contato marcado para hoje ou atrasado. Chame no WhatsApp e registre o que aconteceu.</p>
+          <div id="fu-lista"><div class="carregando">Carregando...</div></div>
         </section>
       </section>
 
@@ -248,13 +269,33 @@
           <div class="barra">
             <div class="busca">
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-              <input type="search" id="busca" placeholder="Buscar por nome ou telefone" autocomplete="off">
+              <input type="search" id="busca" placeholder="Buscar por nome, telefone ou quem indicou" autocomplete="off">
             </div>
             <select class="filtro" id="f-status"><option value="">Todos os status</option></select>
             <select class="filtro" id="f-origem"><option value="">Todas as origens</option></select>
             <button class="btn" id="b-csv"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>CSV</button>
           </div>
           <div class="plista" id="plista"><div class="carregando">Carregando...</div></div>
+        </section>
+      </section>
+
+      <!-- ===================== RETORNOS ===================== -->
+      <section class="view" id="v-retornos">
+        <section class="card c7">
+          <div class="card-h"><h3>Retornos</h3></div>
+          <p class="lead">Quem já devia voltar (até 60 dias) e quem volta nos próximos 30. A data sai sozinha do catálogo quando a paciente fecha.</p>
+          <div class="plista" id="ret-lista"><div class="carregando">Carregando...</div></div>
+        </section>
+        <section class="card c5">
+          <div class="card-h"><h3>Pacotes em andamento</h3></div>
+          <p class="lead">Sessões feitas de cada pacote. Toque em +1 a cada sessão.</p>
+          <div class="plista" id="pac-lista"><div class="carregando">Carregando...</div></div>
+        </section>
+        <section class="card c12">
+          <div class="card-h"><h3>Catálogo de procedimentos</h3><div class="sp"></div>
+            <button class="btn dark" id="b-novo-proc"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Procedimento</button></div>
+          <p class="lead">Um nome só para cada procedimento, com preço, sessões do pacote e intervalo de retorno. Sem intervalo, o retorno não é calculado.</p>
+          <div class="plista" id="proc-lista"><div class="carregando">Carregando...</div></div>
         </section>
       </section>
 
@@ -288,6 +329,8 @@
 </div>
 
 <nav class="navbar-mob" id="navmob" aria-label="Seções"></nav>
+
+<datalist id="dl-proc"></datalist>
 
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="modal-cx" id="modal-cx"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
