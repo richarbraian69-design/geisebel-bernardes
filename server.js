@@ -5,6 +5,7 @@ const express = require('express');
 const { migrar } = require('./src/db');
 const { sincronizarUsuarios, usuarioDaRequisicao } = require('./src/auth');
 const rotas = require('./src/rotas');
+const crm = require('./src/crm');
 
 const PORT = process.env.PORT || 3000;
 const PUBLICO = path.join(__dirname, 'public');
@@ -13,6 +14,7 @@ const app = express();
 app.set('trust proxy', 1);          // Railway fica atras de proxy: habilita cookie secure
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
+app.use(express.urlencoded({ extended: true, limit: '256kb' }));   // o Tintim pode mandar como formulario
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -23,6 +25,7 @@ app.use((req, res, next) => {
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
+app.use('/api', crm.router);
 app.use('/api', rotas);
 
 /* Paginas: o painel exige sessao; o resto e estatico.
@@ -62,7 +65,7 @@ app.use((err, req, res, next) => {
    Pega o caso em que uma referencia do Railway nao foi resolvida e ficou
    gravada como texto, o que transformaria o token numa string adivinhavel. */
 function conferirSegredos() {
-  [['RESUMO_TOKEN', 32], ['PUBLIC_TOKEN', 24]].forEach(([nome, minimo]) => {
+  [['RESUMO_TOKEN', 32], ['PUBLIC_TOKEN', 24], ['TINTIM_TOKEN', 16]].forEach(([nome, minimo]) => {
     const v = process.env[nome];
     if (!v) return console.warn(`${nome} nao definida: a rota correspondente fica desligada.`);
     if (v.includes('${') || v.includes('}}')) {

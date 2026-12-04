@@ -5,6 +5,7 @@ const { q, lerConfig, gravarConfig, num } = require('./db');
 const auth = require('./auth');
 const M = require('./metricas');
 const D = require('./datas');
+const { anota } = require('./crm');
 
 const router = express.Router();
 
@@ -37,6 +38,9 @@ function limpaPaciente(p) {
     sessoes_contratadas: p.sessoes_contratadas,
     sessoes_feitas: p.sessoes_feitas || 0,
     resolvido_por: p.resolvido_por,
+    crm_status: p.crm_status,
+    fu_feitos: p.fu_feitos || 0,
+    proximo_contato: iso(p.proximo_contato),
     criado_em: p.criado_em,
     atualizado_em: p.atualizado_em
   };
@@ -205,13 +209,16 @@ router.post('/pacientes', auth.exigeLogin, aw(async (req, res) => {
     `INSERT INTO pacientes
        (nome, telefone, data_contato, origem, procedimento_interesse, status,
         data_consulta, compareceu, fechou, procedimento_fechado, valor, data_retorno, observacao,
-        hora_consulta, indicado_por, data_nascimento, data_fechamento)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+        hora_consulta, indicado_por, data_nascimento, data_fechamento, crm_status, proximo_contato)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
     [nome, textoOuNulo(b.telefone, 40), dataContato, origem, textoOuNulo(b.procedimento_interesse, 120),
      statusDerivado(base), dataConsulta, base.compareceu, base.fechou,
      textoOuNulo(b.procedimento_fechado, 120), valor, dataRetorno, textoOuNulo(b.observacao, 1000),
-     hora, indicadoPor, nascimento, base.fechou ? dataDaVenda(dataConsulta) : null]
+     hora, indicadoPor, nascimento, base.fechou ? dataDaVenda(dataConsulta) : null,
+     dataConsulta ? 'agendada' : 'novo', dataConsulta ? null : dataContato]
   );
+  await anota(rows[0].id, dataContato, 'Cadastrado' + (dataConsulta ? ' com consulta marcada' : '') +
+    (rows[0].procedimento_interesse ? ', interesse em ' + rows[0].procedimento_interesse : ''), quem(req));
   res.status(201).json({ paciente: limpaPaciente(rows[0]) });
 }));
 
@@ -260,6 +267,7 @@ router.patch('/pacientes/:id', auth.exigeLogin, aw(async (req, res) => {
   if (b.sessoes_feitas !== undefined) push('sessoes_feitas', inteiroOuNulo(b.sessoes_feitas, 'sessoes feitas', erros) || 0);
   if (b.data_consulta !== undefined && iso(atual.data_consulta) !== (b.data_consulta || null)) {
     push('confirmado', null);   // consulta mudou de dia: a confirmacao antiga nao vale
+    if (b.data_consulta) { push('crm_status', 'agendada'); push('proximo_contato', null); }
   }
   const origemFinal = b.origem !== undefined ? String(b.origem).trim().toLowerCase() : atual.origem;
   const indicadoFinal = b.indicado_por !== undefined ? textoOuNulo(b.indicado_por, 120) : atual.indicado_por;
@@ -355,7 +363,8 @@ router.post('/pacientes/:id/acao', auth.exigeLogin, aw(async (req, res) => {
   const { rows } = await q(
     `UPDATE pacientes SET compareceu=$1, fechou=$2, valor=$3, procedimento_fechado=$4, status=$5,
             confirmado=$6, data_consulta=$7, hora_consulta=$8, data_fechamento=$9, remarcacoes=$10,
-            resolvido_por=$11, atualizado_em=now()
+            resolvido_por=$11, crm_status = CASE WHEN $7::date IS NOT NULL THEN 'agendada' ELSE crm_status END,
+            atualizado_em=now()
       WHERE id=$12 RETURNING *`,
     [x.compareceu, x.fechou, x.valor, x.procedimento_fechado, status, x.confirmado, x.data_consulta,
      x.hora_consulta, x.data_fechamento, x.remarcacoes, quem(req), id]
@@ -393,15 +402,27 @@ router.get('/pacientes/:id', auth.exigeLogin, aw(async (req, res) => {
   if (!Number.isInteger(id)) return res.status(400).json({ erro: 'id invalido' });
   const p = (await q('SELECT * FROM pacientes WHERE id = $1', [id])).rows[0];
   if (!p) return res.status(404).json({ erro: 'paciente nao encontrado' });
-  const [opos, recs] = await Promise.all([
+  const [opos, recs, hist] = await Promise.all([
     q('SELECT * FROM oportunidades WHERE paciente_id = $1 ORDER BY criado_em DESC', [id]),
-    q('SELECT * FROM recebimentos WHERE paciente_id = $1 ORDER BY data DESC, id DESC', [id])
+    q('SELECT * FROM recebimentos WHERE paciente_id = $1 ORDER BY data DESC, id DESC', [id]),
+    q('SELECT * FROM historico WHERE paciente_id = $1 ORDER BY data DESC, id DESC', [id])
   ]);
   res.json({
     paciente: limpaPaciente(p),
     oportunidades: opos.rows.map(limpaOportunidade),
-    recebimentos: recs.rows.map(limpaRecebimento)
+    recebimentos: recs.rows.map(limpaRecebimento),
+    historico: hist.rows.map((h) => ({ id: h.id, data: iso(h.data), texto: h.texto, autor: h.autor }))
   });
+}));
+
+/** Excluir lead ou paciente (cadastro errado ou repetido). Recebimentos ficam, sem o nome. */
+router.delete('/pacientes/:id', auth.exigeLogin, aw(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ erro: 'id invalido' });
+  const { rows } = await q('DELETE FROM pacientes WHERE id = $1 RETURNING nome', [id]);
+  if (!rows[0]) return res.status(404).json({ erro: 'paciente nao encontrado' });
+  console.log('Paciente ' + id + ' excluido por ' + quem(req));
+  res.json({ ok: true });
 }));
 
 /* ---------------- oportunidades (orcamento e follow-up) ---------------- */

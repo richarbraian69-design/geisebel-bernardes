@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/estilo.css?v=6">
+<link rel="stylesheet" href="/estilo.css?v=7">
 </head>
 <body>
 <div class="shell">
@@ -26,6 +26,7 @@
   <nav class="rail" aria-label="Navegação">
     <div class="logo"><svg viewBox="0 0 24 24"><path d="M4 19V10M10 19V5M16 19v-6M22 19H2"/></svg></div>
     <button class="rail-b on" data-ir="hoje" title="Hoje"><svg viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"/></svg></button>
+    <button class="rail-b" data-ir="crm" title="CRM"><svg viewBox="0 0 24 24"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg></button>
     <button class="rail-b" data-ir="pacientes" title="Pacientes"><svg viewBox="0 0 24 24"><path d="M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M22 20v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></button>
     <button class="rail-b" data-ir="retornos" title="Retornos"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button>
     <button class="rail-b" data-ir="painel" title="Painel"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></button>
@@ -38,7 +39,7 @@
   <div class="main">
 
     <header class="top">
-      <div class="nav" id="nav"></div>
+      <h1 class="titulo-aba" id="titulo-aba">Hoje</h1>
       <div class="top-sp"></div>
       <div class="stack" aria-hidden="true">
         <div class="av" style="background:linear-gradient(140deg,#F472B6,#DB2777)">GB</div>
@@ -104,21 +105,13 @@
         </section>
 
         <!-- mês a mês -->
-        <section class="card c4">
+        <section class="card c12">
           <div class="card-h"><h3>Mês a mês</h3></div>
           <p class="lead">Faturamento fechado por mês, direto dos lançamentos.</p>
           <div class="chart" id="chart"></div>
           <p class="note" id="chart-note"></p>
         </section>
 
-        <!-- anotação -->
-        <section class="card c8">
-          <div class="card-h"><h3>Anotação do mês</h3></div>
-          <div class="nbox">
-            <textarea id="nota" maxlength="300" placeholder="O que vocês combinaram neste mês (fica salvo para todo mundo)"></textarea>
-            <div class="nf"><span id="nc">0/300</span></div>
-          </div>
-        </section>
 
       </section>
 
@@ -271,6 +264,34 @@
         </section>
       </section>
 
+      <!-- ===================== CRM ===================== -->
+      <section class="view" id="v-crm">
+        <section class="card c12">
+          <div class="crm-topo">
+            <div class="seg" id="crm-abas">
+              <button data-aba-crm="andamento" class="on">Em andamento <b>0</b></button>
+              <button data-aba-crm="agendadas">Agendadas <b>0</b></button>
+              <button data-aba-crm="perdidas">Perdidas <b>0</b></button>
+              <button data-aba-crm="todos">Todos <b>0</b></button>
+            </div>
+            <select class="filtro" id="crm-origem"><option value="">Todas as origens</option></select>
+            <select class="filtro" id="crm-interesse"><option value="">Todos os interesses</option></select>
+            <div class="busca crm-busca">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="search" id="crm-busca" placeholder="Nome ou final do telefone" autocomplete="off">
+            </div>
+            <div class="sp"></div>
+            <div class="seg" id="crm-modo">
+              <button data-modo="tabela" class="on">Tabela</button>
+              <button data-modo="funil">Funil</button>
+            </div>
+          </div>
+          <div id="crm-corpo"><div class="carregando">Carregando...</div></div>
+          <p class="note" id="crm-tintim"></p>
+        </section>
+        <button class="fab" id="crm-novo"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Novo lead</button>
+      </section>
+
       <!-- ===================== PACIENTES ===================== -->
       <section class="view" id="v-pacientes">
         <section class="card c12">
@@ -343,9 +364,12 @@
 
 <datalist id="dl-proc"></datalist>
 
+<div class="gaveta-fundo" id="gaveta-fundo"></div>
+<aside class="gaveta" id="gaveta" aria-label="Lead"></aside>
+
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="modal-cx" id="modal-cx"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/app.js?v=6"></script>
+<script src="/app.js?v=7"></script>
 </body>
 </html>

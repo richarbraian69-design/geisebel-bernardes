@@ -24,6 +24,7 @@ public/                index.html, login.html, taxas.html, app.js, estilo.css, s
 | `APP_USERS` | `richar:SenhaDele,manu:SenhaDela,geisebel:SenhaDaDoutora`. Lida no boot e gravada no banco **só como hash bcrypt**. Trocar a variável e reiniciar troca a senha |
 | `RESUMO_TOKEN` | Protege `GET /api/resumo`. Pelo menos 32 caracteres aleatórios |
 | `PUBLIC_TOKEN` | Protege o link só de leitura `/taxas.html?t=...`. Pelo menos 24 caracteres |
+| `TINTIM_TOKEN` | Protege `POST /api/tintim/webhook?token=...`, que cria o lead no CRM a cada contato novo do Tintim (sem duplicar telefone). Pelo menos 16 caracteres. Cada chamada fica em `tintim_eventos` |
 | `TZ` | `America/Sao_Paulo` (opcional: o código já fixa o fuso nos cálculos) |
 
 No boot o app confere os tokens e escreve no log se algum ficou ausente, curto
@@ -31,8 +32,8 @@ demais ou com uma referência não resolvida. Ele nunca imprime o valor.
 
 ## Telas
 
-O app abre na **Hoje**. A ordem das abas segue o uso do dia: Hoje, Pacientes,
-Retornos, Painel, Dia e Metas (planejamento e simulador).
+O app abre na **Hoje**. A navegação é a barra de ícones da esquerda (no celular,
+a barra de baixo): Hoje, CRM, Pacientes, Retornos, Painel, Dia e Metas.
 
 
 - **Painel** — o mês em números (barra da meta com a linha de onde o mês deveria
@@ -43,6 +44,11 @@ Retornos, Painel, Dia e Metas (planejamento e simulador).
 - **Hoje** — consultas do dia por horário, um toque por paciente (Confirmou,
   Veio, Faltou, Remarcou) e depois Fechou ou Não fechou. A cor do cartão é o
   status. Embaixo, os follow-ups de orçamento do dia, com botão de WhatsApp.
+- **CRM** — o lead até a consulta marcada. Abas Em andamento, Agendadas,
+  Perdidas e Todos; filtros de origem e interesse; busca por nome ou final do
+  telefone; visão Tabela ou Funil. A gaveta do lead registra cada follow-up
+  (régua de 7: o resultado define status e próximo contato), mostra o
+  histórico e as observações. "Agendou" já marca a consulta na Hoje.
 - **Pacientes** — busca (também por quem indicou), cadastro rápido de lead
   (nome, WhatsApp e origem obrigatória; indicação pede quem indicou) e a ficha
   com orçamentos (Em aberto, Follow-up, Fechou, Perdeu com motivo) e

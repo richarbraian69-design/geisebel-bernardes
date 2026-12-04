@@ -142,3 +142,44 @@ INSERT INTO procedimentos (nome, retorno_dias) VALUES
   ('Bioestimulador de colágeno', NULL),
   ('Full face', NULL)
 ON CONFLICT (nome) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- CRM comercial (04/12/2026): regua de follow-up do lead antes da consulta,
+-- historico de contatos e entrada automatica de leads pelo Tintim.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS crm_status       TEXT;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS fu_feitos        INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS proximo_contato  DATE;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS ultimo_contato   DATE;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS ultimo_resultado TEXT;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS motivo_perda     TEXT;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS tintim_ref       TEXT;
+CREATE INDEX IF NOT EXISTS idx_pac_crm      ON pacientes (crm_status);
+CREATE INDEX IF NOT EXISTS idx_pac_proximo  ON pacientes (proximo_contato);
+CREATE INDEX IF NOT EXISTS idx_pac_telefone ON pacientes (telefone);
+
+-- Quem ja tinha consulta marcada entra como agendada; o resto, como novo para hoje.
+UPDATE pacientes SET crm_status = 'agendada' WHERE crm_status IS NULL AND data_consulta IS NOT NULL;
+UPDATE pacientes SET crm_status = 'novo', proximo_contato = COALESCE(proximo_contato, data_contato)
+ WHERE crm_status IS NULL;
+
+CREATE TABLE IF NOT EXISTS historico (
+  id          SERIAL PRIMARY KEY,
+  paciente_id INTEGER NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
+  data        DATE NOT NULL,
+  texto       TEXT NOT NULL,
+  autor       TEXT,
+  criado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_hist_paciente ON historico (paciente_id);
+
+-- Cada chamada do Tintim fica guardada (sem nada alem do que ele mandou) para
+-- conferir o formato e reprocessar se o leitor errar algum campo.
+CREATE TABLE IF NOT EXISTS tintim_eventos (
+  id          SERIAL PRIMARY KEY,
+  recebido_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  corpo       JSONB,
+  paciente_id INTEGER,
+  resultado   TEXT
+);

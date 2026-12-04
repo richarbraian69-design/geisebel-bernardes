@@ -121,6 +121,7 @@
   /* ================= navegação ================= */
   var ABAS = [
     { id: 'hoje',      nome: 'Hoje',      icone: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2' },
+    { id: 'crm',       nome: 'CRM',       icone: 'M3 4h18l-7 8.5V19l-4 2v-8.5z' },
     { id: 'pacientes', nome: 'Pacientes', icone: 'M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0' },
     { id: 'retornos',  nome: 'Retornos',  icone: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2' },
     { id: 'painel',    nome: 'Painel',    icone: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z' },
@@ -130,15 +131,10 @@
   var abaAtual = 'hoje';
 
   function montaNav() {
-    var topo = el('nav'), rodape = el('navmob');
-    topo.innerHTML = ''; rodape.innerHTML = '';
+    // No computador a navegacao e so a barra de icones da esquerda; no celular, a barra de baixo.
+    var rodape = el('navmob');
+    rodape.innerHTML = '';
     ABAS.forEach(function (a) {
-      var b = document.createElement('button');
-      b.textContent = a.nome;
-      b.dataset.aba = a.id;
-      b.addEventListener('click', function () { vaPara(a.id); });
-      topo.appendChild(b);
-
       var m = document.createElement('button');
       m.dataset.aba = a.id;
       m.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + a.icone + '"/></svg><span>' + a.nome + '</span>';
@@ -149,6 +145,9 @@
 
   function vaPara(id) {
     abaAtual = id;
+    var aba = ABAS.filter(function (a) { return a.id === id; })[0];
+    if (aba) el('titulo-aba').textContent = aba.nome;
+    if (id !== 'crm') fechaGaveta();
     ABAS.forEach(function (a) {
       var ativa = a.id === id;
       var v = el('v-' + a.id);
@@ -163,6 +162,7 @@
     window.scrollTo({ top: 0, behavior: 'auto' });
     if (id === 'hoje') carregaHoje();
     if (id === 'pacientes') carregaPacientes();
+    if (id === 'crm') carregaCRM();
     if (id === 'retornos') carregaRetornos();
     if (id === 'dia') carregaDias();
   }
@@ -391,8 +391,7 @@
     renderRitmo(d);
     marcaCenarios();
 
-    el('nota').value = nota;
-    el('nc').textContent = nota.length + '/300';
+
   }
 
   /* ---- taxas medidas vs meta ---- */
@@ -753,15 +752,6 @@
     renderPainel(); salvaSim();
   });
 
-  var tNota;
-  el('nota').addEventListener('input', function () {
-    nota = this.value.slice(0, 300);
-    el('nc').textContent = nota.length + '/300';
-    clearTimeout(tNota);
-    tNota = setTimeout(function () {
-      api('/config', { method: 'PUT', body: { anotacao: nota } }).catch(function (e) { toast(e.message, true); });
-    }, 900);
-  });
 
   /* ================= catálogo ================= */
   function carregaCatalogo() {
@@ -1097,6 +1087,296 @@
     });
   }
 
+
+  /* ================= excluir ================= */
+  /** Botão de excluir em dois toques: o primeiro pede confirmação, o segundo apaga. */
+  function ligaExcluir(botao, p, depois) {
+    if (!botao) return;
+    botao.addEventListener('click', function () {
+      if (botao.dataset.conf !== '1') {
+        botao.dataset.conf = '1';
+        botao.classList.add('conf');
+        botao.textContent = 'Toque de novo para excluir ' + primeiroNome(p.nome);
+        setTimeout(function () {
+          if (!botao.isConnected) return;
+          botao.dataset.conf = '';
+          botao.classList.remove('conf');
+          botao.textContent = 'Excluir este cadastro';
+        }, 4000);
+        return;
+      }
+      botao.disabled = true;
+      api('/pacientes/' + p.id, { method: 'DELETE' })
+        .then(function () { toast(primeiroNome(p.nome) + ' excluída'); depois(); })
+        .catch(function (e) { botao.disabled = false; toast(e.message, true); });
+    });
+  }
+
+  /* ================= CRM ================= */
+  var CRM = { aba: 'andamento', modo: 'tabela', dados: null };
+  var ROTULO_CRM = { novo: 'Novo', em_atendimento: 'Em atendimento', avaliando: 'Avaliando',
+                     vai_agendar: 'Vai agendar depois', agendada: 'Agendada', perdida: 'Perdida' };
+  var COLUNAS_FUNIL = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar'];
+  var REGUA = [1, 2, 2, 3, 7, 15];
+  var MAX_FU = 7;
+
+  function carregaCRM() {
+    var qs = ['aba=' + CRM.aba];
+    if (el('crm-busca').value.trim()) qs.push('busca=' + encodeURIComponent(el('crm-busca').value.trim()));
+    if (el('crm-origem').value) qs.push('origem=' + encodeURIComponent(el('crm-origem').value));
+    if (el('crm-interesse').value) qs.push('interesse=' + encodeURIComponent(el('crm-interesse').value));
+    return api('/crm/leads?' + qs.join('&')).then(function (r) {
+      CRM.dados = r;
+      document.querySelectorAll('[data-aba-crm]').forEach(function (b) {
+        b.classList.toggle('on', b.dataset.abaCrm === CRM.aba);
+        b.querySelector('b').textContent = r.contagem[b.dataset.abaCrm];
+      });
+      var sel = el('crm-interesse'), atual = sel.value;
+      sel.innerHTML = '<option value="">Todos os interesses</option>' + r.interesses.map(function (i) {
+        return '<option' + (i === atual ? ' selected' : '') + '>' + esc(i) + '</option>';
+      }).join('');
+      renderCRM();
+    }).catch(function (e) { el('crm-corpo').innerHTML = '<div class="vazio">' + esc(e.message) + '</div>'; });
+  }
+
+  function barraFU(l) {
+    var h = '<span class="fu">';
+    for (var i = 1; i <= MAX_FU; i++) {
+      var cls = i <= l.fu_feitos ? 'f' : (i === l.fu_feitos + 1 && l.proximo_contato ? (l.proximo_contato < CRM.dados.hoje ? 'p' : 'h') : '');
+      h += '<i class="' + cls + '"></i>';
+    }
+    return h + '<span>' + l.fu_feitos + '/' + MAX_FU + '</span></span>';
+  }
+
+  function diasEntre(a, b) {
+    var pa = a.split('-'), pb = b.split('-');
+    return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86400000);
+  }
+
+  function proxTxt(l) {
+    if (l.crm_status === 'agendada') return '<span class="prox ok">Consulta ' + dataCurta(l.data_consulta) + (l.hora_consulta ? ' ' + l.hora_consulta : '') + '</span>';
+    if (l.crm_status === 'perdida') return '<span class="prox ok">—</span>';
+    if (!l.proximo_contato) return '<span class="prox ok">—</span>';
+    var d = diasEntre(CRM.dados.hoje, l.proximo_contato);
+    if (d === 0) return '<span class="prox hoje">Hoje<span class="pt"></span></span>';
+    if (d < 0) return '<span class="prox atraso">' + dataCurta(l.proximo_contato) + '<span class="pt"></span><small>' + (-d) + ' dia' + (d === -1 ? '' : 's') + ' de atraso</small></span>';
+    return '<span class="prox ok">' + dataCurta(l.proximo_contato) + '<small>' + (d === 1 ? 'amanhã' : 'em ' + d + ' dias') + '</small></span>';
+  }
+
+  function renderCRM() {
+    var alvo = el('crm-corpo'), leads = CRM.dados.leads;
+    if (!leads.length) {
+      alvo.innerHTML = '<div class="vazio"><b>Nenhum lead aqui</b>' +
+        (CRM.aba === 'andamento' ? 'Os leads novos aparecem aqui, já com o primeiro contato para hoje.' : 'Tente outra aba ou limpe os filtros.') + '</div>';
+      return;
+    }
+    if (CRM.modo === 'funil') return renderFunilCRM(leads);
+    var h = '<div class="tab-wrap"><table class="crm-tab"><thead><tr><th>Paciente</th><th>Origem</th><th>Interesse</th>' +
+      '<th>Status</th><th>Follow-up</th><th>Próximo contato</th><th>Último contato</th></tr></thead><tbody>';
+    leads.forEach(function (l) {
+      h += '<tr class="lin" data-id="' + l.id + '"><td><div class="nm">' + esc(l.nome) + '</div><div class="tel">' + esc(l.telefone || 'sem telefone') + '</div></td>' +
+        '<td>' + (ROTULO_ORIGEM[l.origem] || esc(l.origem)) + '</td>' +
+        '<td>' + (l.interesse ? esc(l.interesse) : '<span class="cinza">—</span>') + '</td>' +
+        '<td><span class="st st-' + l.crm_status + '">' + (ROTULO_CRM[l.crm_status] || l.crm_status) + '</span></td>' +
+        '<td>' + barraFU(l) + '</td><td>' + proxTxt(l) + '</td>' +
+        '<td class="ult">' + (l.ultimo_resultado ? esc(l.ultimo_resultado) + '<small>' + dataCurta(l.ultimo_contato) + '</small>' : '<span class="cinza">—</span>') + '</td></tr>';
+    });
+    alvo.innerHTML = h + '</tbody></table></div>';
+    alvo.querySelectorAll('tr.lin').forEach(function (tr) {
+      tr.addEventListener('click', function () { abreGaveta(Number(tr.dataset.id)); });
+    });
+  }
+
+  function renderFunilCRM(leads) {
+    var cols = CRM.aba === 'andamento' ? COLUNAS_FUNIL
+      : CRM.aba === 'agendadas' ? ['agendada'] : CRM.aba === 'perdidas' ? ['perdida'] : COLUNAS_FUNIL.concat(['agendada', 'perdida']);
+    var h = '<div class="kanban" style="grid-template-columns:repeat(' + cols.length + ',minmax(220px,1fr))">';
+    cols.forEach(function (c) {
+      var doStatus = leads.filter(function (l) { return l.crm_status === c; });
+      h += '<div class="kcol"><h4><span class="st st-' + c + '">' + ROTULO_CRM[c] + '</span><span>' + doStatus.length + '</span></h4>';
+      doStatus.forEach(function (l) {
+        h += '<div class="kcard" data-id="' + l.id + '"><div class="nm">' + esc(l.nome) + '</div>' +
+          '<div class="mt">' + (l.interesse ? esc(l.interesse) + ' · ' : '') + (ROTULO_ORIGEM[l.origem] || l.origem) + ' · entrou ' + dataCurta(l.data_contato) + '</div>' +
+          '<div class="rd">' + barraFU(l) + proxTxt(l) + '</div></div>';
+      });
+      h += '</div>';
+    });
+    el('crm-corpo').innerHTML = h + '</div>';
+    el('crm-corpo').querySelectorAll('.kcard').forEach(function (c) {
+      c.addEventListener('click', function () { abreGaveta(Number(c.dataset.id)); });
+    });
+  }
+
+  /* ---- gaveta do lead ---- */
+  function fechaGaveta() {
+    el('gaveta').classList.remove('on');
+    el('gaveta-fundo').classList.remove('on');
+  }
+  el('gaveta-fundo').addEventListener('click', fechaGaveta);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !el('modal').classList.contains('on')) fechaGaveta(); });
+
+  function idade(nasc) {
+    if (!nasc || !CRM.dados) return null;
+    var a = Number(CRM.dados.hoje.slice(0, 4)) - Number(nasc.slice(0, 4));
+    if (CRM.dados.hoje.slice(5) < nasc.slice(5)) a--;
+    return a;
+  }
+
+  function abreGaveta(id) {
+    var l = CRM.dados.leads.filter(function (x) { return x.id === id; })[0];
+    if (!l) return;
+    var g = el('gaveta');
+    var anos = idade(l.data_nascimento);
+    var ativo = l.crm_status !== 'agendada' && l.crm_status !== 'perdida';
+    g.innerHTML =
+      '<div class="gv-sec"><button class="gv-x" data-fechar-gv>×</button>' +
+        '<h2 class="gv-nome">' + esc(l.nome) + '</h2>' +
+        '<div class="gv-sub">' + esc(l.telefone || 'sem telefone') + (anos !== null ? ' · ' + anos + ' anos' : '') + '</div>' +
+        '<div class="gv-tags"><span class="t">Origem: ' + (ROTULO_ORIGEM[l.origem] || esc(l.origem)) + (l.indicado_por ? ' (' + esc(l.indicado_por) + ')' : '') + '</span>' +
+        botaoWa(l.telefone, 'Oi, ' + primeiroNome(l.nome) + '! Tudo bem?') + '</div></div>' +
+      '<div class="gv-sec"><h4>Oportunidade<span class="sp"></span>' +
+        (ativo ? '<button class="btn dark" id="gv-fu">Registrar FU ' + Math.min(MAX_FU, l.fu_feitos + 1) + '</button>' :
+          l.crm_status === 'perdida' ? '<button class="btn" id="gv-reabrir">Reabrir</button>' : '') + '</h4>' +
+        '<dl class="kv"><dt>Status</dt><dd><span class="st st-' + l.crm_status + '">' + ROTULO_CRM[l.crm_status] + '</span></dd>' +
+        '<dt>Interesse</dt><dd>' + (l.interesse ? esc(l.interesse) : '—') + '</dd>' +
+        '<dt>Entrada</dt><dd>' + dataCurta(l.data_contato) + '</dd>' +
+        '<dt>Follow-up</dt><dd>' + barraFU(l) + '</dd>' +
+        '<dt>Próximo</dt><dd>' + proxTxt(l) + (ativo ? ' <span class="link-btn" id="gv-remarcar" style="padding:0 0 0 6px">mudar data</span>' : '') + '</dd>' +
+        (l.motivo_perda ? '<dt>Motivo</dt><dd>' + esc(l.motivo_perda) + '</dd>' : '') + '</dl></div>' +
+      '<div class="gv-sec"><h4>Histórico</h4><ul class="hist" id="gv-hist"><li><b></b><small>Carregando...</small></li></ul></div>' +
+      '<div class="gv-sec"><h4>Observações</h4><textarea class="gv-obs" id="gv-obs" placeholder="Preferências, restrições, o que conversaram...">' + esc(l.observacao || '') + '</textarea></div>' +
+      '<div class="gv-sec gv-acoes"><button class="btn" id="gv-ficha">Ficha completa</button><button class="btn perigo" id="gv-excluir">Excluir este cadastro</button></div>';
+    g.classList.add('on');
+    el('gaveta-fundo').classList.add('on');
+    g.scrollTop = 0;
+
+    g.querySelector('[data-fechar-gv]').addEventListener('click', fechaGaveta);
+    if (el('gv-fu')) el('gv-fu').addEventListener('click', function () { modalFU(l); });
+    if (el('gv-reabrir')) el('gv-reabrir').addEventListener('click', function () {
+      api('/crm/leads/' + l.id + '/reabrir', { method: 'POST' }).then(function () { toast('Lead reaberto'); depoisCRM(l.id); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+    if (el('gv-remarcar')) el('gv-remarcar').addEventListener('click', function () { modalProximo(l); });
+    el('gv-ficha').addEventListener('click', function () { fechaGaveta(); abreFicha(l.id); });
+    ligaExcluir(el('gv-excluir'), l, function () { fechaGaveta(); carregaCRM(); carregaPainel(); });
+
+    var tObs;
+    el('gv-obs').addEventListener('input', function () {
+      var v = this.value;
+      clearTimeout(tObs);
+      tObs = setTimeout(function () {
+        api('/pacientes/' + l.id, { method: 'PATCH', body: { observacao: v } })
+          .then(function () { l.observacao = v; }).catch(function (e) { toast(e.message, true); });
+      }, 800);
+    });
+
+    api('/crm/leads/' + l.id + '/historico').then(function (r) {
+      el('gv-hist').innerHTML = r.historico.length ? r.historico.map(function (h) {
+        return '<li><b>' + dataCurta(h.data) + '</b><span>' + esc(h.texto) + (h.autor ? ' <small>· ' + esc(h.autor) + '</small>' : '') + '</span></li>';
+      }).join('') : '<li><b></b><small>Nenhum contato registrado ainda.</small></li>';
+    }).catch(function () {});
+  }
+
+  /** Recarrega a lista e reabre a gaveta do mesmo lead, se ele continuar na aba. */
+  function depoisCRM(id) {
+    carregaCRM().then(function () {
+      if (CRM.dados.leads.some(function (x) { return x.id === id; })) abreGaveta(id); else fechaGaveta();
+    });
+    carregaPainel();
+  }
+
+  /** O que acontece depois de cada resultado, igual à régua do servidor. */
+  function efeitoFU(l, res, data) {
+    var fu = l.fu_feitos + 1;
+    var prox = fu < MAX_FU ? somaDias(data, REGUA[Math.min(fu - 1, REGUA.length - 1)]) : null;
+    var proxTx = prox ? 'Próximo: <b>FU ' + (fu + 1) + ' em ' + dataCurta(prox) + '</b> (pela régua).' : '';
+    switch (res) {
+      case 'nao_respondeu': return prox ? proxTx : 'Era o último follow-up: o lead vai para <b>Perdidas</b>.';
+      case 'respondeu_parou':
+      case 'reagiu': return prox ? 'Status: <b>Em atendimento</b>. ' + proxTx : 'Era o último follow-up: o lead vai para <b>Perdidas</b>.';
+      case 'avaliando': return 'Status: <b>Avaliando</b>. ' + (prox ? proxTx : 'Próximo contato em 7 dias.');
+      case 'vai_agendar': return 'Status: <b>Vai agendar depois</b>. Escolha abaixo quando retomar.';
+      case 'agendou': return 'O status muda para <b>Agendada</b>, a consulta aparece na aba Hoje no dia e os follow-ups param.';
+      default: return 'O lead vai para <b>Perdidas</b> e os follow-ups param.';
+    }
+  }
+
+  function modalFU(l) {
+    var R = CRM.dados.resultados;
+    abreModal(cabecalhoModal('FU ' + Math.min(MAX_FU, l.fu_feitos + 1) + ' de ' + MAX_FU + ' · ' + esc(primeiroNome(l.nome))) +
+      '<div class="res" id="fu-res">' + Object.keys(R).map(function (k) {
+        return '<button type="button" data-v="' + k + '"><i></i>' + R[k] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="form-g">' +
+        '<div class="campo"><label for="fu-nota">Nota (opcional)</label><textarea id="fu-nota" placeholder="O que ela disse, preferência de horário..."></textarea></div>' +
+        '<div class="campo"><label for="fu-data">Data do contato</label><input type="date" id="fu-data" value="' + CRM.dados.hoje + '" max="' + CRM.dados.hoje + '"></div>' +
+        '<div class="form-2" id="fu-consulta" hidden>' +
+          '<div class="campo"><label for="fu-dc">Data da consulta</label><input type="date" id="fu-dc" min="' + CRM.dados.hoje + '"></div>' +
+          '<div class="campo"><label for="fu-hc">Horário</label><input type="time" id="fu-hc"></div></div>' +
+        '<div class="campo" id="fu-retomar" hidden><label for="fu-rt">Retomar em</label><input type="date" id="fu-rt" value="' + somaDias(CRM.dados.hoje, 7) + '" min="' + CRM.dados.hoje + '"></div>' +
+      '</div>' +
+      '<div class="efeito" id="fu-efeito">Escolha o resultado para ver o que acontece em seguida.</div>' +
+      '<button class="btn-full" id="fu-ok" disabled>Registrar</button>');
+    ligaFechar();
+    var escolhido = null;
+    var mostra = function () {
+      el('fu-consulta').hidden = escolhido !== 'agendou';
+      el('fu-retomar').hidden = escolhido !== 'vai_agendar';
+      if (escolhido) el('fu-efeito').innerHTML = efeitoFU(l, escolhido, el('fu-data').value || CRM.dados.hoje);
+      el('fu-ok').disabled = !escolhido;
+    };
+    el('fu-res').querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        el('fu-res').querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        escolhido = b.dataset.v;
+        mostra();
+      });
+    });
+    el('fu-data').addEventListener('change', mostra);
+    el('fu-ok').addEventListener('click', function () {
+      if (escolhido === 'agendou' && !el('fu-dc').value) return toast('Escolha a data da consulta', true);
+      el('fu-ok').disabled = true;
+      api('/crm/leads/' + l.id + '/fu', { method: 'POST', body: {
+        resultado: escolhido, nota: el('fu-nota').value, data: el('fu-data').value,
+        data_consulta: el('fu-dc').value || null, hora_consulta: el('fu-hc').value || null,
+        retomar_em: el('fu-rt').value || null
+      } }).then(function () {
+        fechaModal();
+        toast('FU registrado');
+        depoisCRM(l.id);
+      }).catch(function (e) { el('fu-ok').disabled = false; toast(e.message, true); });
+    });
+  }
+
+  function modalProximo(l) {
+    abreModal(cabecalhoModal('Próximo contato de ' + esc(primeiroNome(l.nome))) +
+      '<div class="form-g"><div class="campo"><label for="px-data">Data</label><input type="date" id="px-data" min="' + CRM.dados.hoje + '" value="' + (l.proximo_contato || CRM.dados.hoje) + '"></div></div>' +
+      '<button class="btn-full" id="px-ok">Salvar</button>');
+    ligaFechar();
+    el('px-ok').addEventListener('click', function () {
+      api('/crm/leads/' + l.id + '/proximo', { method: 'PATCH', body: { data: el('px-data').value } })
+        .then(function () { fechaModal(); toast('Próximo contato mudado'); depoisCRM(l.id); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+  }
+
+  document.querySelectorAll('[data-aba-crm]').forEach(function (b) {
+    b.addEventListener('click', function () { CRM.aba = b.dataset.abaCrm; carregaCRM(); });
+  });
+  document.querySelectorAll('[data-modo]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      CRM.modo = b.dataset.modo;
+      document.querySelectorAll('[data-modo]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      if (CRM.dados) renderCRM();
+    });
+  });
+  var tCrm;
+  el('crm-busca').addEventListener('input', function () { clearTimeout(tCrm); tCrm = setTimeout(carregaCRM, 300); });
+  el('crm-origem').addEventListener('change', carregaCRM);
+  el('crm-interesse').addEventListener('change', carregaCRM);
+  el('crm-novo').addEventListener('click', modalNovoLead);
+
   /* ================= PACIENTES ================= */
   var tBusca;
   function carregaPacientes() {
@@ -1171,7 +1451,8 @@
       api('/pacientes', { method: 'POST', body: corpo }).then(function () {
         fechaModal();
         toast('Lead cadastrado');
-        carregaPacientes(); carregaPainel();
+        if (abaAtual === 'crm') carregaCRM(); else carregaPacientes();
+        carregaPainel();
       }).catch(function (e) { el('f-ok').disabled = false; toast(e.message, true); });
     });
   }
@@ -1240,7 +1521,12 @@
       '<button class="btn-full" id="f-ok">Salvar alterações</button>' +
       '<div class="ficha-sec" style="margin-top:16px"><h4>Orçamentos<span class="sp"></span><button class="btn peq" id="f-nova-opo">Novo orçamento</button></h4>' + opos + '</div>' +
       '<div class="ficha-sec"><h4>Recebimentos<span class="sp"></span><button class="btn peq" id="f-novo-rec">Lançar</button></h4>' + recs + '</div>' +
-      (p.resolvido_por ? '<p class="note" style="border:none;padding:0">Último resultado marcado por ' + esc(p.resolvido_por) + '.</p>' : ''));
+      ((r.historico || []).length ? '<div class="ficha-sec"><h4>Histórico</h4><ul class="hist">' +
+        r.historico.slice(0, 12).map(function (h) {
+          return '<li><b>' + dataCurta(h.data) + '</b><span>' + esc(h.texto) + (h.autor ? ' <small>· ' + esc(h.autor) + '</small>' : '') + '</span></li>';
+        }).join('') + '</ul></div>' : '') +
+      (p.resolvido_por ? '<p class="note" style="border:none;padding:0">Último resultado marcado por ' + esc(p.resolvido_por) + '.</p>' : '') +
+      '<div class="ficha-sec"><button class="btn perigo" id="f-excluir">Excluir este cadastro</button></div>');
 
     ligaFechar();
     var reabre = function () { abreFicha(p.id); carregaPainel(); if (abaAtual === 'pacientes') carregaPacientes(); };
@@ -1272,6 +1558,13 @@
     });
 
     el('f-nova-opo').addEventListener('click', function () { modalNovaOpo(p, reabre); });
+    ligaExcluir(el('f-excluir'), p, function () {
+      fechaModal();
+      if (abaAtual === 'pacientes') carregaPacientes();
+      if (abaAtual === 'hoje') carregaHoje();
+      if (abaAtual === 'crm') carregaCRM();
+      carregaPainel();
+    });
     el('f-novo-rec').addEventListener('click', function () { modalRecebimento(p, reabre); });
     el('modal-cx').querySelectorAll('[data-opo]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1550,6 +1843,7 @@
   /* ================= start ================= */
   el('f-status').innerHTML = '<option value="">Todos os status</option>' + opcoes(ROTULO_STATUS, null);
   el('f-origem').innerHTML = '<option value="">Todas as origens</option>' + opcoes(ROTULO_ORIGEM, null);
+  el('crm-origem').innerHTML = '<option value="">Todas as origens</option>' + opcoes(ROTULO_ORIGEM, null);
 
   montaNav();
   carregaCatalogo();
