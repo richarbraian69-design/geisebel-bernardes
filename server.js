@@ -86,4 +86,5 @@ function conferirSegredos() {
     process.exit(1);
   }
   app.listen(PORT, '0.0.0.0', () => console.log(`Painel de metas na porta ${PORT}`));
+  crm.sincronizacaoAutomatica();
 })();

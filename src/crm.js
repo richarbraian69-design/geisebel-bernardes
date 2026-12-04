@@ -239,9 +239,13 @@ router.post('/crm/leads/:id/reabrir', auth.exigeLogin, aw(async (req, res) => {
 
 /* ---------------- Tintim ---------------- */
 
-/* O Tintim nao publica o formato do webhook. O leitor procura os campos pelo
-   nome em qualquer nivel do JSON e guarda o corpo inteiro em tintim_eventos,
-   para conferir e ajustar sem perder nenhum lead. */
+/* Formato documentado em s.tintim.app/api/v2/docs/webhooks: os eventos de lead
+   trazem o lead na raiz (phone, name, source, utm_*, ad, visit); o
+   message.create traz o lead dentro de "lead". Para outro formato, o leitor
+   cai numa busca por nome de campo, sem entrar em status/account/ad, cujos
+   "name" nao sao da paciente. Todo corpo fica em tintim_eventos. */
+const NAO_ENTRA = new Set(['status', 'account', 'ad', 'visit', 'location', 'form_submit', 'extra_data']);
+
 function procura(obj, nomes, prof = 0) {
   if (!obj || typeof obj !== 'object' || prof > 5) return null;
   for (const k of Object.keys(obj)) {
@@ -250,7 +254,7 @@ function procura(obj, nomes, prof = 0) {
     }
   }
   for (const k of Object.keys(obj)) {
-    if (obj[k] && typeof obj[k] === 'object') {
+    if (obj[k] && typeof obj[k] === 'object' && !NAO_ENTRA.has(k)) {
       const achou = procura(obj[k], nomes, prof + 1);
       if (achou) return achou;
     }
@@ -258,21 +262,84 @@ function procura(obj, nomes, prof = 0) {
   return null;
 }
 
+const txt = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());
+
 function leTintim(corpo) {
-  const telefone = procura(corpo, ['phone', 'telefone', 'phone_number', 'whatsapp', 'celular', 'number', 'numero', 'contact_phone', 'from']);
-  const nome = procura(corpo, ['name', 'nome', 'contact_name', 'push_name', 'pushname', 'full_name', 'lead_name']);
-  const fonte = procura(corpo, ['source', 'origem', 'utm_source', 'channel', 'canal', 'platform', 'plataforma', 'tracking_source']);
-  const campanha = procura(corpo, ['campaign', 'campanha', 'utm_campaign', 'campaign_name', 'ad_name', 'anuncio']);
-  const ref = procura(corpo, ['id', 'lead_id', 'conversation_id', 'contact_id']);
-  return { telefone, nome, fonte, campanha, ref };
+  const lead = corpo && corpo.lead && typeof corpo.lead === 'object' ? corpo.lead : corpo || {};
+  const ad = lead.ad && typeof lead.ad === 'object' ? lead.ad : {};
+  const visit = lead.visit && typeof lead.visit === 'object' ? lead.visit : {};
+  return {
+    evento: txt(corpo && corpo.event_type),
+    telefone: txt(lead.phone) || procura(corpo, ['phone', 'telefone', 'phone_number', 'whatsapp', 'celular', 'number', 'numero', 'contact_phone', 'from']),
+    nome: txt(lead.name) || procura(corpo, ['nome', 'contact_name', 'push_name', 'pushname', 'full_name', 'lead_name', 'name']),
+    fonte: txt(lead.source) || procura(corpo, ['origem', 'utm_source', 'channel', 'canal', 'platform', 'plataforma', 'source']),
+    campanha: txt(lead.utm_campaign) || txt(ad.campaign_name) || txt(visit.name) ||
+      procura(corpo, ['campanha', 'utm_campaign', 'campaign_name', 'campaign', 'ad_name', 'anuncio']),
+    ref: txt(lead.id),
+    data: txt(lead.first_interaction_at) || txt(lead.first_message_datetime) || txt(lead.created_isoformat) || txt(lead.created)
+  };
 }
 
+/** Rotulo do Tintim (Meta Ads, Google Ads, Outras, Nao rastreada) ou valor da API para a origem do painel. */
 function origemDaFonte(fonte, campanha) {
-  const f = (String(fonte || '') + ' ' + String(campanha || '')).toLowerCase();
+  const f = String(fonte || '').toLowerCase();
   if (/google|gads|adwords/.test(f)) return 'google';
-  if (/org[aâ]nic|organic|direct|direto/.test(f)) return 'organico';
-  if (/meta|facebook|instagram|fb|ig|an[uú]ncio|ads|paid|pago|campa/.test(f)) return 'trafego';
-  return f.trim() ? 'outro' : 'trafego';
+  if (/meta|facebook|instagram|\bfb\b|\big\b/.test(f)) return 'trafego';
+  if (/org[aâ]nic|organic/.test(f)) return 'organico';
+  if (/n[aã]o rastread|untracked|unknown|outras|outro|link/.test(f)) return 'outro';
+  if (!f.trim()) return campanha ? 'trafego' : 'outro';
+  return /an[uú]ncio|ads|paid|pago|campa/.test(f) ? 'trafego' : 'outro';
+}
+
+/** Data AAAA-MM-DD no fuso da clinica, de um ISO ou do "AAAA-MM-DD as HH:MM" do Tintim. */
+function dataTintim(v) {
+  if (!v) return null;
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) return new Intl.DateTimeFormat('en-CA', { timeZone: D.TZ }).format(d);
+  }
+  return D.valida(s.slice(0, 10)) ? s.slice(0, 10) : null;
+}
+
+async function pacientePorTelefone(telefone) {
+  const chave = chaveTelefone(telefone);
+  if (chave.length < 8) return null;
+  return (await q(
+    `SELECT id, crm_status, origem FROM pacientes
+      WHERE right(regexp_replace(COALESCE(telefone,''), '\\D', '', 'g'), 8) = $1 ORDER BY id DESC LIMIT 1`, [chave])).rows[0] || null;
+}
+
+/**
+ * Cria o lead se o telefone ainda nao existe. Lead recente (ate 7 dias) entra
+ * com contato para hoje; lead antigo entra sem data, para nao lotar a regua.
+ * Devolve { criado, paciente_id, motivo }.
+ */
+async function registraLeadTintim(l, via) {
+  if (chaveTelefone(l.telefone).length < 8) return { criado: false, motivo: 'sem telefone' };
+  const existe = await pacientePorTelefone(l.telefone);
+  if (existe) {
+    // Atribuicao chegou depois (lead_source.update): corrige a origem de quem ainda nao foi trabalhado.
+    if (l.evento === 'lead_source.update' && existe.crm_status === 'novo') {
+      const origem = origemDaFonte(l.fonte, l.campanha);
+      if (origem !== existe.origem) await q('UPDATE pacientes SET origem=$1, atualizado_em=now() WHERE id=$2', [origem, existe.id]);
+      return { criado: false, paciente_id: existe.id, motivo: 'origem atualizada' };
+    }
+    return { criado: false, paciente_id: existe.id, motivo: 'ja existia' };
+  }
+  const hoje = D.hoje();
+  const entrada = dataTintim(l.data) || hoje;
+  const recente = entrada >= D.soma(hoje, -7);
+  const origem = origemDaFonte(l.fonte, l.campanha);
+  const nome = l.nome || 'Lead ' + digitos(l.telefone).slice(-4);
+  const { rows } = await q(
+    `INSERT INTO pacientes (nome, telefone, data_contato, origem, status, crm_status, proximo_contato, tintim_ref, observacao)
+     VALUES ($1,$2,$3,$4,'novo','novo',$5,$6,$7) RETURNING id`,
+    [nome.slice(0, 120), String(l.telefone).slice(0, 40), entrada, origem, recente ? hoje : null,
+     l.ref ? String(l.ref).slice(0, 80) : null, l.campanha ? 'Campanha: ' + l.campanha.slice(0, 200) : null]);
+  await anota(rows[0].id, entrada, (via === 'importacao' ? 'Importado do Tintim' : 'Entrou pelo Tintim') +
+    (l.campanha ? ' (' + l.campanha.slice(0, 120) + ')' : ''), 'tintim');
+  return { criado: true, paciente_id: rows[0].id };
 }
 
 function tokenConfere(recebido) {
@@ -289,39 +356,82 @@ router.post('/tintim/webhook', aw(async (req, res) => {
   }
   const corpo = req.body || {};
   const ev = (await q('INSERT INTO tintim_eventos (corpo) VALUES ($1) RETURNING id', [JSON.stringify(corpo).slice(0, 60000)])).rows[0];
-
-  const l = leTintim(corpo);
-  const chave = chaveTelefone(l.telefone);
-  if (chave.length < 8) {
-    await q('UPDATE tintim_eventos SET resultado=$1 WHERE id=$2', ['sem telefone', ev.id]);
-    return res.json({ ok: true, criado: false, motivo: 'sem telefone' });   // 200: o Tintim desliga o webhook em erro
-  }
-
-  const existente = (await q(
-    `SELECT id FROM pacientes WHERE right(regexp_replace(COALESCE(telefone,''), '\\D', '', 'g'), 8) = $1
-      ORDER BY id DESC LIMIT 1`, [chave])).rows[0];
-  if (existente) {
-    await q('UPDATE tintim_eventos SET resultado=$1, paciente_id=$2 WHERE id=$3', ['ja existia', existente.id, ev.id]);
-    return res.json({ ok: true, criado: false, paciente_id: existente.id });
-  }
-
-  const hoje = D.hoje();
-  const origem = origemDaFonte(l.fonte, l.campanha);
-  const nome = l.nome || 'Lead ' + digitos(l.telefone).slice(-4);
-  const { rows } = await q(
-    `INSERT INTO pacientes (nome, telefone, data_contato, origem, status, crm_status, proximo_contato, tintim_ref, observacao)
-     VALUES ($1,$2,$3,$4,'novo','novo',$3,$5,$6) RETURNING id`,
-    [nome.slice(0, 120), l.telefone.slice(0, 40), hoje, origem, l.ref ? l.ref.slice(0, 80) : null,
-     l.campanha ? 'Campanha: ' + l.campanha.slice(0, 200) : null]);
-  await anota(rows[0].id, hoje, 'Entrou pelo Tintim' + (l.campanha ? ' (' + l.campanha.slice(0, 120) + ')' : ''), 'tintim');
-  await q('UPDATE tintim_eventos SET resultado=$1, paciente_id=$2 WHERE id=$3', ['criado', rows[0].id, ev.id]);
-  res.json({ ok: true, criado: true, paciente_id: rows[0].id });
+  const r = await registraLeadTintim(leTintim(corpo), 'webhook');
+  await q('UPDATE tintim_eventos SET resultado=$1, paciente_id=$2 WHERE id=$3',
+    [r.criado ? 'criado' : r.motivo, r.paciente_id || null, ev.id]);
+  res.json({ ok: true, criado: r.criado, paciente_id: r.paciente_id, motivo: r.motivo });   // sempre 200: o Tintim pausa o webhook em erro
 }));
+
+/* ---- importacao pela API do Tintim (token pessoal em TINTIM_API_TOKEN) ---- */
+
+const TINTIM_API = process.env.TINTIM_API_URL || 'https://s.tintim.app/api/v2';   // a variavel so serve para teste
+const apiLigada = () => !!(process.env.TINTIM_API_TOKEN && process.env.TINTIM_ACCOUNT);
+
+async function tintimGet(caminho) {
+  const r = await fetch(TINTIM_API + caminho, {
+    headers: { Authorization: 'Bearer ' + process.env.TINTIM_API_TOKEN, Accept: 'application/json' },
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!r.ok) {
+    const corpo = await r.text().catch(() => '');
+    throw new Error('Tintim respondeu ' + r.status + (corpo ? ': ' + corpo.slice(0, 160) : ''));
+  }
+  return r.json();
+}
+
+/** Puxa as conversas desde a data e cria os leads que faltam. Pagina pelo next_cursor. */
+async function importarTintim(desde) {
+  const conta = encodeURIComponent(process.env.TINTIM_ACCOUNT);
+  let cursor = null, lidos = 0, criados = 0, existiam = 0, paginas = 0;
+  do {
+    const qs = new URLSearchParams({ page_size: '100', first_message_start: desde });
+    if (cursor) qs.set('cursor', cursor);
+    const r = await tintimGet('/accounts/' + conta + '/leads?' + qs.toString());
+    for (const item of r.results || []) {
+      lidos++;
+      const l = leTintim(item);
+      if (!l.data) l.data = item.first_message_datetime || item.created;
+      if (item.origin && typeof item.origin === 'object' && !l.campanha) {
+        l.campanha = txt(item.origin.utm_campaign) || txt(item.origin.campaign_name) || txt(item.origin.name);
+      }
+      const res = await registraLeadTintim(l, 'importacao');
+      if (res.criado) criados++; else if (res.paciente_id) existiam++;
+    }
+    cursor = r.next_cursor || null;
+    paginas++;
+    if (!cursor && r.has_next) break;   // sem cursor nao ha como seguir com seguranca
+  } while (cursor && paginas < 50);
+  return { desde, lidos, criados, ja_existiam: existiam };
+}
+
+router.post('/tintim/importar', auth.exigeLogin, aw(async (req, res) => {
+  if (!apiLigada()) return res.status(400).json({ erro: 'a API do Tintim ainda nao foi ligada (falta o token no Railway)' });
+  const dias = Math.min(365, Math.max(1, parseInt((req.body || {}).dias, 10) || 30));
+  try {
+    const r = await importarTintim(D.soma(D.hoje(), -dias));
+    console.log('Importacao do Tintim: ' + r.criados + ' novos de ' + r.lidos + ' lidos (' + dias + ' dias)');
+    res.json(r);
+  } catch (e) {
+    console.error('Importacao do Tintim falhou:', e.message);
+    res.status(502).json({ erro: 'o Tintim nao respondeu: ' + e.message.slice(0, 200) });
+  }
+}));
+
+/** Rede de seguranca: a cada 15 min busca os ultimos 2 dias, caso algum webhook tenha falhado. */
+function sincronizacaoAutomatica() {
+  if (!apiLigada()) return;
+  const roda = () => importarTintim(D.soma(D.hoje(), -2))
+    .then((r) => { if (r.criados) console.log('Tintim: ' + r.criados + ' lead(s) novo(s) pela sincronizacao'); })
+    .catch((e) => console.error('Sincronizacao do Tintim falhou:', e.message));
+  setTimeout(roda, 60 * 1000);
+  setInterval(roda, 15 * 60 * 1000);
+  console.log('Sincronizacao do Tintim ligada (a cada 15 min).');
+}
 
 /** Ultimas chegadas do Tintim, para conferir se a integracao esta viva. */
 router.get('/tintim/eventos', auth.exigeLogin, aw(async (req, res) => {
   const { rows } = await q('SELECT id, recebido_em, resultado, paciente_id FROM tintim_eventos ORDER BY id DESC LIMIT 20');
-  res.json({ ligado: !!(process.env.TINTIM_TOKEN && process.env.TINTIM_TOKEN.length >= 16), eventos: rows });
+  res.json({ ligado: !!(process.env.TINTIM_TOKEN && process.env.TINTIM_TOKEN.length >= 16), api_ligada: apiLigada(), eventos: rows });
 }));
 
-module.exports = { router, anota, STATUS_CRM, ROTULO_CRM, RESULTADOS, leTintim, origemDaFonte };
+module.exports = { router, anota, STATUS_CRM, ROTULO_CRM, RESULTADOS, leTintim, origemDaFonte, sincronizacaoAutomatica };

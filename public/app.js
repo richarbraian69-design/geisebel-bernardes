@@ -1129,7 +1129,42 @@
     if (el('crm-interesse').value) qs.push('interesse=' + encodeURIComponent(el('crm-interesse').value));
     return api('/crm/leads?' + qs.join('&')).then(function (r) {
       CRM.dados = r;
-      document.querySelectorAll('[data-aba-crm]').forEach(function (b) {
+      /** Linha embaixo do CRM: se o Tintim está mandando leads e o botão de importar os antigos. */
+  function statusTintim() {
+    api('/tintim/eventos').then(function (r) {
+      var ult = r.eventos.filter(function (e) { return e.resultado === 'criado'; })[0];
+      var partes = [];
+      partes.push(r.ligado ? (ult ? 'Tintim ligado · último lead recebido em ' +
+        new Date(ult.recebido_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+        : 'Tintim ligado · nenhum lead recebido ainda') : 'Tintim ainda não ligado');
+      el('crm-tintim').innerHTML = esc(partes.join('')) +
+        (r.api_ligada ? ' · <b class="link-btn" id="crm-importar" style="padding:0">Importar leads antigos do Tintim</b>' : '');
+      if (el('crm-importar')) el('crm-importar').addEventListener('click', modalImportar);
+    }).catch(function () {});
+  }
+
+  function modalImportar() {
+    abreModal(cabecalhoModal('Importar do Tintim') +
+      '<p class="lead" style="margin-top:0">Traz as conversas do Tintim que ainda não estão no CRM. Telefone repetido não duplica. Quem entrou nos últimos 7 dias já fica com contato para hoje; os mais antigos entram sem data, para você decidir.</p>' +
+      '<div class="chips" id="imp-dias" style="margin-bottom:14px">' +
+      [[7, '7 dias'], [30, '30 dias'], [90, '90 dias'], [180, '6 meses']].map(function (x) {
+        return '<button type="button" data-v="' + x[0] + '"' + (x[0] === 30 ? ' class="on"' : '') + '>' + x[1] + '</button>';
+      }).join('') + '</div>' +
+      '<button class="btn-full" id="imp-ok">Importar</button>');
+    ligaFechar();
+    var dias = ligaChips('imp-dias');
+    el('imp-ok').addEventListener('click', function () {
+      el('imp-ok').disabled = true;
+      el('imp-ok').textContent = 'Importando...';
+      api('/tintim/importar', { method: 'POST', body: { dias: Number(dias()) } }).then(function (r) {
+        fechaModal();
+        toast(r.criados + ' lead' + (r.criados === 1 ? '' : 's') + ' novo' + (r.criados === 1 ? '' : 's') + ' de ' + r.lidos + ' no Tintim');
+        carregaCRM(); carregaPainel();
+      }).catch(function (e) { el('imp-ok').disabled = false; el('imp-ok').textContent = 'Importar'; toast(e.message, true); });
+    });
+  }
+
+  document.querySelectorAll('[data-aba-crm]').forEach(function (b) {
         b.classList.toggle('on', b.dataset.abaCrm === CRM.aba);
         b.querySelector('b').textContent = r.contagem[b.dataset.abaCrm];
       });
@@ -1138,6 +1173,7 @@
         return '<option' + (i === atual ? ' selected' : '') + '>' + esc(i) + '</option>';
       }).join('');
       renderCRM();
+      statusTintim();
     }).catch(function (e) { el('crm-corpo').innerHTML = '<div class="vazio">' + esc(e.message) + '</div>'; });
   }
 

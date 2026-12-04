@@ -25,6 +25,8 @@ public/                index.html, login.html, taxas.html, app.js, estilo.css, s
 | `RESUMO_TOKEN` | Protege `GET /api/resumo`. Pelo menos 32 caracteres aleatórios |
 | `PUBLIC_TOKEN` | Protege o link só de leitura `/taxas.html?t=...`. Pelo menos 24 caracteres |
 | `TINTIM_TOKEN` | Protege `POST /api/tintim/webhook?token=...`, que cria o lead no CRM a cada contato novo do Tintim (sem duplicar telefone). Pelo menos 16 caracteres. Cada chamada fica em `tintim_eventos` |
+| `TINTIM_API_TOKEN` | Token pessoal do Tintim (Tokens de API). Liga o botão "Importar leads antigos do Tintim" no CRM e a sincronização de segurança a cada 15 min (últimos 2 dias) |
+| `TINTIM_ACCOUNT` | O `code` da conta da Geisebel no Tintim (o UUID da URL do painel dela) |
 | `TZ` | `America/Sao_Paulo` (opcional: o código já fixa o fuso nos cálculos) |
 
 No boot o app confere os tokens e escreve no log se algum ficou ausente, curto
