@@ -1115,8 +1115,10 @@
   /* ================= CRM ================= */
   var CRM = { aba: 'andamento', modo: 'tabela', dados: null };
   var ROTULO_CRM = { novo: 'Novo', em_atendimento: 'Em atendimento', avaliando: 'Avaliando',
-                     vai_agendar: 'Vai agendar depois', agendada: 'Agendada', perdida: 'Perdida' };
-  var COLUNAS_FUNIL = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar'];
+                     vai_agendar: 'Vai agendar depois', aguardando_pagamento: 'Aguardando pagamento',
+                     agendada: 'Agendada', realizado: 'Realizado', perdida: 'Perdida' };
+  var COLUNAS_FUNIL = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar', 'aguardando_pagamento'];
+  var ATIVOS_CRM = COLUNAS_FUNIL;
   var REGUA = [1, 2, 2, 3, 7, 15];
   var MAX_FU = 7;
 
@@ -1153,6 +1155,48 @@
     return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86400000);
   }
 
+  function leadPorId(id) {
+    return CRM.dados.leads.filter(function (x) { return String(x.id) === String(id); })[0];
+  }
+
+  /* ---- balão junto ao botão (registrar FU e trocar status) ---- */
+  function fechaPop() { el('pop').classList.remove('on'); el('pop').innerHTML = ''; }
+  function abrePop(html, ancora) {
+    var p = el('pop');
+    p.innerHTML = html;
+    p.classList.add('on');
+    var r = ancora.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+    var x = Math.min(window.innerWidth - w - 12, Math.max(12, r.right - w));
+    var y = r.bottom + 6;
+    if (y + h > window.innerHeight - 12) y = Math.max(12, r.top - h - 6);
+    p.style.left = x + 'px';
+    p.style.top = y + 'px';
+  }
+  document.addEventListener('mousedown', function (ev) {
+    var p = el('pop');
+    if (p.classList.contains('on') && !p.contains(ev.target) && !ev.target.closest('[data-reg],[data-status],#gv-status')) fechaPop();
+  });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') fechaPop(); });
+  window.addEventListener('scroll', fechaPop, true);
+
+  function menuStatus(l, ancora) {
+    var ordem = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar', 'aguardando_pagamento', 'agendada', 'realizado', 'perdida'];
+    abrePop('<div class="pop-tit">Status</div>' + ordem.map(function (k) {
+      return '<button class="pop-op' + (k === l.crm_status ? ' on' : '') + '" data-st="' + k + '">' + ROTULO_CRM[k] +
+        (k === l.crm_status ? '<span>✓</span>' : '') + '</button>';
+    }).join(''), ancora);
+    el('pop').querySelectorAll('[data-st]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var novo = b.dataset.st;
+        fechaPop();
+        if (novo === l.crm_status) return;
+        api('/crm/leads/' + l.id + '/status', { method: 'PATCH', body: { status: novo } })
+          .then(function () { toast('Status: ' + ROTULO_CRM[novo]); depoisCRM(l.id, el('gaveta').classList.contains('on')); })
+          .catch(function (e) { toast(e.message, true); });
+      });
+    });
+  }
+
   function proxTxt(l) {
     if (l.crm_status === 'agendada') return '<span class="prox ok">Consulta ' + dataCurta(l.data_consulta) + (l.hora_consulta ? ' ' + l.hora_consulta : '') + '</span>';
     if (l.crm_status === 'perdida') return '<span class="prox ok">—</span>';
@@ -1172,24 +1216,34 @@
     }
     if (CRM.modo === 'funil') return renderFunilCRM(leads);
     var h = '<div class="tab-wrap"><table class="crm-tab"><thead><tr><th>Paciente</th><th>Origem</th><th>Interesse</th>' +
-      '<th>Status</th><th>Follow-up</th><th>Próximo contato</th><th>Último contato</th></tr></thead><tbody>';
+      '<th>Status</th><th>Follow-up</th><th>Próximo contato</th><th>Último resultado</th><th></th></tr></thead><tbody>';
     leads.forEach(function (l) {
       h += '<tr class="lin" data-id="' + l.id + '"><td><div class="nm">' + esc(l.nome) + '</div><div class="tel">' + esc(l.telefone || 'sem telefone') + '</div></td>' +
         '<td>' + (ROTULO_ORIGEM[l.origem] || esc(l.origem)) + '</td>' +
         '<td>' + (l.interesse ? esc(l.interesse) : '<span class="cinza">—</span>') + '</td>' +
-        '<td><span class="st st-' + l.crm_status + '">' + (ROTULO_CRM[l.crm_status] || l.crm_status) + '</span></td>' +
+        '<td><button class="st st-' + l.crm_status + ' st-sel" data-status="' + l.id + '">' + (ROTULO_CRM[l.crm_status] || l.crm_status) + '</button></td>' +
         '<td>' + barraFU(l) + '</td><td>' + proxTxt(l) + '</td>' +
-        '<td class="ult">' + (l.ultimo_resultado ? esc(l.ultimo_resultado) + '<small>' + dataCurta(l.ultimo_contato) + '</small>' : '<span class="cinza">—</span>') + '</td></tr>';
+        '<td class="ult">' + (l.ultimo_resultado ? esc(l.ultimo_resultado) + '<small>' + dataCurta(l.ultimo_contato) + '</small>' : '<span class="cinza">—</span>') + '</td>' +
+        '<td>' + (ATIVOS_CRM.indexOf(l.crm_status) >= 0 ? '<button class="btn peq" data-reg="' + l.id + '">Registrar</button>' : '') + '</td></tr>';
     });
     alvo.innerHTML = h + '</tbody></table></div>';
     alvo.querySelectorAll('tr.lin').forEach(function (tr) {
-      tr.addEventListener('click', function () { abreGaveta(Number(tr.dataset.id)); });
+      tr.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-reg],[data-status]')) return;
+        abreGaveta(Number(tr.dataset.id));
+      });
+    });
+    alvo.querySelectorAll('[data-reg]').forEach(function (b) {
+      b.addEventListener('click', function () { modalFU(leadPorId(b.dataset.reg), b); });
+    });
+    alvo.querySelectorAll('[data-status]').forEach(function (b) {
+      b.addEventListener('click', function () { menuStatus(leadPorId(b.dataset.status), b); });
     });
   }
 
   function renderFunilCRM(leads) {
     var cols = CRM.aba === 'andamento' ? COLUNAS_FUNIL
-      : CRM.aba === 'agendadas' ? ['agendada'] : CRM.aba === 'perdidas' ? ['perdida'] : COLUNAS_FUNIL.concat(['agendada', 'perdida']);
+      : CRM.aba === 'agendadas' ? ['agendada', 'realizado'] : CRM.aba === 'perdidas' ? ['perdida'] : COLUNAS_FUNIL.concat(['agendada', 'realizado', 'perdida']);
     var h = '<div class="kanban" style="grid-template-columns:repeat(' + cols.length + ',minmax(220px,1fr))">';
     cols.forEach(function (c) {
       var doStatus = leads.filter(function (l) { return l.crm_status === c; });
@@ -1227,7 +1281,7 @@
     if (!l) return;
     var g = el('gaveta');
     var anos = idade(l.data_nascimento);
-    var ativo = l.crm_status !== 'agendada' && l.crm_status !== 'perdida';
+    var ativo = ATIVOS_CRM.indexOf(l.crm_status) >= 0;
     g.innerHTML =
       '<div class="gv-sec"><button class="gv-x" data-fechar-gv>×</button>' +
         '<h2 class="gv-nome">' + esc(l.nome) + '</h2>' +
@@ -1237,7 +1291,7 @@
       '<div class="gv-sec"><h4>Oportunidade<span class="sp"></span>' +
         (ativo ? '<button class="btn dark" id="gv-fu">Registrar FU ' + Math.min(MAX_FU, l.fu_feitos + 1) + '</button>' :
           l.crm_status === 'perdida' ? '<button class="btn" id="gv-reabrir">Reabrir</button>' : '') + '</h4>' +
-        '<dl class="kv"><dt>Status</dt><dd><span class="st st-' + l.crm_status + '">' + ROTULO_CRM[l.crm_status] + '</span></dd>' +
+        '<dl class="kv"><dt>Status</dt><dd><button class="st st-' + l.crm_status + ' st-sel" id="gv-status">' + ROTULO_CRM[l.crm_status] + '</button></dd>' +
         '<dt>Interesse</dt><dd>' + (l.interesse ? esc(l.interesse) : '—') + '</dd>' +
         '<dt>Entrada</dt><dd>' + dataCurta(l.data_contato) + '</dd>' +
         '<dt>Follow-up</dt><dd>' + barraFU(l) + '</dd>' +
@@ -1252,6 +1306,7 @@
 
     g.querySelector('[data-fechar-gv]').addEventListener('click', fechaGaveta);
     if (el('gv-fu')) el('gv-fu').addEventListener('click', function () { modalFU(l); });
+    el('gv-status').addEventListener('click', function () { menuStatus(l, el('gv-status')); });
     if (el('gv-reabrir')) el('gv-reabrir').addEventListener('click', function () {
       api('/crm/leads/' + l.id + '/reabrir', { method: 'POST' }).then(function () { toast('Lead reaberto'); depoisCRM(l.id); })
         .catch(function (e) { toast(e.message, true); });
@@ -1278,9 +1333,10 @@
   }
 
   /** Recarrega a lista e reabre a gaveta do mesmo lead, se ele continuar na aba. */
-  function depoisCRM(id) {
+  function depoisCRM(id, reabrir) {
+    if (reabrir === undefined) reabrir = el('gaveta').classList.contains('on');
     carregaCRM().then(function () {
-      if (CRM.dados.leads.some(function (x) { return x.id === id; })) abreGaveta(id); else fechaGaveta();
+      if (reabrir && CRM.dados.leads.some(function (x) { return x.id === id; })) abreGaveta(id); else fechaGaveta();
     });
     carregaPainel();
   }
@@ -1301,9 +1357,18 @@
     }
   }
 
-  function modalFU(l) {
+  /** Registro do follow-up: no balão junto ao botão da tabela, ou em janela quando vem da gaveta. */
+  function modalFU(l, ancora) {
     var R = CRM.dados.resultados;
-    abreModal(cabecalhoModal('FU ' + Math.min(MAX_FU, l.fu_feitos + 1) + ' de ' + MAX_FU + ' · ' + esc(primeiroNome(l.nome))) +
+    var n = Math.min(MAX_FU, l.fu_feitos + 1);
+    var previsto = '';
+    if (l.proximo_contato) {
+      var d = diasEntre(CRM.dados.hoje, l.proximo_contato);
+      previsto = '<div class="pop-sub">Previsto para ' + dataCurta(l.proximo_contato) +
+        (d < 0 ? ', há ' + (-d) + ' dia' + (d === -1 ? '' : 's') : d === 0 ? ', hoje' : ', em ' + d + ' dia' + (d === 1 ? '' : 's')) +
+        ' · <span class="pt-regua"></span>régua</div>';
+    }
+    var corpo =
       '<div class="res" id="fu-res">' + Object.keys(R).map(function (k) {
         return '<button type="button" data-v="' + k + '"><i></i>' + R[k] + '</button>';
       }).join('') + '</div>' +
@@ -1315,9 +1380,23 @@
           '<div class="campo"><label for="fu-hc">Horário</label><input type="time" id="fu-hc"></div></div>' +
         '<div class="campo" id="fu-retomar" hidden><label for="fu-rt">Retomar em</label><input type="date" id="fu-rt" value="' + somaDias(CRM.dados.hoje, 7) + '" min="' + CRM.dados.hoje + '"></div>' +
       '</div>' +
-      '<div class="efeito" id="fu-efeito">Escolha o resultado para ver o que acontece em seguida.</div>' +
-      '<button class="btn-full" id="fu-ok" disabled>Registrar</button>');
-    ligaFechar();
+      '<div class="efeito" id="fu-efeito">Escolha o resultado para ver o que acontece em seguida.</div>';
+
+    var fecha;
+    if (ancora) {
+      abrePop('<div class="pop-fu"><div class="pop-tit2">FU ' + n + ' de ' + MAX_FU + ' · ' + esc(l.nome) + '</div>' + previsto + corpo +
+        '<div class="pop-rodape"><button class="link-btn" id="fu-reag" style="padding:0">Reagendar</button><span class="sp"></span>' +
+        '<button class="btn" id="fu-cancel">Cancelar</button><button class="btn dark" id="fu-ok" disabled>Registrar</button></div></div>', ancora);
+      fecha = fechaPop;
+      el('fu-cancel').addEventListener('click', fechaPop);
+      el('fu-reag').addEventListener('click', function () { fechaPop(); modalProximo(l); });
+    } else {
+      abreModal(cabecalhoModal('FU ' + n + ' de ' + MAX_FU + ' · ' + esc(primeiroNome(l.nome))) + previsto + corpo +
+        '<button class="btn-full" id="fu-ok" disabled>Registrar</button>');
+      ligaFechar();
+      fecha = fechaModal;
+    }
+
     var escolhido = null;
     var mostra = function () {
       el('fu-consulta').hidden = escolhido !== 'agendou';
@@ -1342,7 +1421,7 @@
         data_consulta: el('fu-dc').value || null, hora_consulta: el('fu-hc').value || null,
         retomar_em: el('fu-rt').value || null
       } }).then(function () {
-        fechaModal();
+        fecha();
         toast('FU registrado');
         depoisCRM(l.id);
       }).catch(function (e) { el('fu-ok').disabled = false; toast(e.message, true); });

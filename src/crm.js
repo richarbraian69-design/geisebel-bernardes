@@ -12,8 +12,11 @@ const D = require('./datas');
 
 const router = express.Router();
 
-const STATUS_CRM = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar', 'agendada', 'perdida'];
-const EM_ANDAMENTO = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar'];
+const STATUS_CRM = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar', 'aguardando_pagamento', 'agendada', 'realizado', 'perdida'];
+const EM_ANDAMENTO = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar', 'aguardando_pagamento'];
+const AGENDADAS = ['agendada', 'realizado'];
+const ROTULO_CRM = { novo: 'Novo', em_atendimento: 'Em atendimento', avaliando: 'Avaliando', vai_agendar: 'Vai agendar depois',
+  aguardando_pagamento: 'Aguardando pagamento', agendada: 'Agendada', realizado: 'Realizado', perdida: 'Perdida' };
 const MAX_FU = 7;
 /** Dias ate o proximo contato depois do FU n (indice 0 = depois do FU 1). */
 const REGUA = [1, 2, 2, 3, 7, 15];
@@ -87,13 +90,13 @@ router.get('/crm/leads', auth.exigeLogin, aw(async (req, res) => {
   const contagem = { andamento: 0, agendadas: 0, perdidas: 0, todos: leads.length };
   for (const l of leads) {
     if (EM_ANDAMENTO.includes(l.crm_status)) contagem.andamento++;
-    else if (l.crm_status === 'agendada') contagem.agendadas++;
+    else if (AGENDADAS.includes(l.crm_status)) contagem.agendadas++;
     else if (l.crm_status === 'perdida') contagem.perdidas++;
   }
   const aba = String(req.query.aba || 'andamento');
   const filtrados = leads.filter((l) =>
     aba === 'todos' ? true
-      : aba === 'agendadas' ? l.crm_status === 'agendada'
+      : aba === 'agendadas' ? AGENDADAS.includes(l.crm_status)
       : aba === 'perdidas' ? l.crm_status === 'perdida'
       : EM_ANDAMENTO.includes(l.crm_status));
 
@@ -204,6 +207,25 @@ router.patch('/crm/leads/:id/proximo', auth.exigeLogin, aw(async (req, res) => {
   res.json({ lead: limpaLead(rows[0]) });
 }));
 
+/** Troca o status direto na tabela, sem registrar follow-up. */
+router.patch('/crm/leads/:id/status', auth.exigeLogin, aw(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const status = String((req.body || {}).status || '');
+  if (!STATUS_CRM.includes(status)) return res.status(400).json({ erro: 'status invalido' });
+  const atual = (await q('SELECT * FROM pacientes WHERE id = $1', [id])).rows[0];
+  if (!atual) return res.status(404).json({ erro: 'lead nao encontrado' });
+  if (atual.crm_status === status) return res.json({ lead: limpaLead(atual) });
+
+  // Em andamento precisa de proximo contato; fora dele, a regua para.
+  const proximo = EM_ANDAMENTO.includes(status) ? (iso(atual.proximo_contato) || D.hoje()) : null;
+  const { rows } = await q(
+    `UPDATE pacientes SET crm_status=$1, proximo_contato=$2,
+            motivo_perda = CASE WHEN $1 = 'perdida' THEN COALESCE(motivo_perda, 'Marcada como perdida') ELSE NULL END,
+            atualizado_em=now() WHERE id=$3 RETURNING *`, [status, proximo, id]);
+  await anota(id, D.hoje(), 'Status: ' + (ROTULO_CRM[atual.crm_status] || atual.crm_status) + ' → ' + ROTULO_CRM[status], quem(req));
+  res.json({ lead: limpaLead(rows[0]) });
+}));
+
 /** Volta um lead perdido para o andamento. */
 router.post('/crm/leads/:id/reabrir', auth.exigeLogin, aw(async (req, res) => {
   const id = parseInt(req.params.id, 10);
@@ -302,4 +324,4 @@ router.get('/tintim/eventos', auth.exigeLogin, aw(async (req, res) => {
   res.json({ ligado: !!(process.env.TINTIM_TOKEN && process.env.TINTIM_TOKEN.length >= 16), eventos: rows });
 }));
 
-module.exports = { router, anota, STATUS_CRM, RESULTADOS, leTintim, origemDaFonte };
+module.exports = { router, anota, STATUS_CRM, ROTULO_CRM, RESULTADOS, leTintim, origemDaFonte };
