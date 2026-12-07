@@ -691,3 +691,9 @@ body{background:transparent}
 .btn:active,.rail-b:active{transform:scale(.96)}
 .pop.on{animation:surge .18s ease both}
 @media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}}
+
+/* ---- funil: arrastar entre colunas ---- */
+.kcard[draggable="true"]{cursor:grab}
+.kcard.arrastando{opacity:.45;transform:rotate(1.5deg)}
+.kcol{transition:background-color .15s ease,box-shadow .15s ease;border-radius:14px}
+.kcol.alvo{background:#EEF4FF;box-shadow:inset 0 0 0 2px #93C5FD}

@@ -4,15 +4,15 @@
    - navegacao: rede primeiro, cache so como reserva
    - estatico do proprio site: rede primeiro, cache so offline            */
 
-const VERSION = 'metas-v12';
+const VERSION = 'metas-v13';
 const SHELL   = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 
 const PRECACHE = [
   '/index.html',
   '/login.html',
-  '/app.js?v=12',
-  '/estilo.css?v=12',
+  '/app.js?v=13',
+  '/estilo.css?v=13',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

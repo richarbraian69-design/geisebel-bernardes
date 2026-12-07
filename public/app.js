@@ -1407,9 +1407,9 @@
     var h = '<div class="kanban" style="grid-template-columns:repeat(' + cols.length + ',minmax(220px,1fr))">';
     cols.forEach(function (c) {
       var doStatus = leads.filter(function (l) { return l.crm_status === c; });
-      h += '<div class="kcol"><h4><span class="st st-' + c + '">' + ROTULO_CRM[c] + '</span><span>' + doStatus.length + '</span></h4>';
+      h += '<div class="kcol" data-col="' + c + '"><h4><span class="st st-' + c + '">' + ROTULO_CRM[c] + '</span><span>' + doStatus.length + '</span></h4>';
       doStatus.forEach(function (l) {
-        h += '<div class="kcard" data-id="' + l.id + '"><div class="nm">' + esc(l.nome) + '</div>' +
+        h += '<div class="kcard" draggable="true" data-id="' + l.id + '"><div class="nm">' + esc(l.nome) + '</div>' +
           '<div class="mt">' + (l.interesse ? esc(l.interesse) + ' · ' : '') + (ROTULO_ORIGEM[l.origem] || l.origem) + ' · entrou ' + dataCurta(l.data_contato) + '</div>' +
           '<div class="rd">' + barraFU(l) + proxTxt(l) + '</div>' + vendaTxt(l) + '</div>';
       });
@@ -1418,6 +1418,29 @@
     el('crm-corpo').innerHTML = h + '</div>';
     el('crm-corpo').querySelectorAll('.kcard').forEach(function (c) {
       c.addEventListener('click', function () { abreGaveta(Number(c.dataset.id)); });
+      c.addEventListener('dragstart', function (ev) {
+        ev.dataTransfer.effectAllowed = 'move';
+        ev.dataTransfer.setData('text/plain', c.dataset.id);
+        c.classList.add('arrastando');
+      });
+      c.addEventListener('dragend', function () { c.classList.remove('arrastando'); });
+    });
+    // Arrastar um cartao para outra coluna muda o status (Realizado pede a venda).
+    el('crm-corpo').querySelectorAll('.kcol').forEach(function (col) {
+      col.addEventListener('dragover', function (ev) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; col.classList.add('alvo'); });
+      col.addEventListener('dragleave', function (ev) { if (!col.contains(ev.relatedTarget)) col.classList.remove('alvo'); });
+      col.addEventListener('drop', function (ev) {
+        ev.preventDefault();
+        col.classList.remove('alvo');
+        var l = leadPorId(ev.dataTransfer.getData('text/plain')), novo = col.dataset.col;
+        if (!l || l.crm_status === novo) return;
+        var card = el('crm-corpo').querySelector('.kcard[data-id="' + l.id + '"]');
+        if (card) col.appendChild(card); // move na hora; o recarregar confirma
+        if (novo === 'realizado') return popVenda(l, card || col);
+        api('/crm/leads/' + l.id + '/status', { method: 'PATCH', body: { status: novo } })
+          .then(function () { toast(primeiroNome(l.nome) + ': ' + ROTULO_CRM[novo]); depoisCRM(l.id, false); })
+          .catch(function (e) { toast(e.message, true); carregaCRM(); });
+      });
     });
   }
 
