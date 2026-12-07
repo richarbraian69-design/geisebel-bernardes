@@ -56,7 +56,10 @@ function limpaLead(p) {
     crm_status: p.crm_status, fu_feitos: p.fu_feitos || 0, proximo_contato: iso(p.proximo_contato),
     ultimo_contato: iso(p.ultimo_contato), ultimo_resultado: p.ultimo_resultado, motivo_perda: p.motivo_perda,
     data_consulta: iso(p.data_consulta), hora_consulta: p.hora_consulta ? String(p.hora_consulta).slice(0, 5) : null,
-    status: p.status, observacao: p.observacao, data_nascimento: iso(p.data_nascimento)
+    status: p.status, observacao: p.observacao, data_nascimento: iso(p.data_nascimento),
+    compareceu: p.compareceu, fechou: p.fechou, confirmado: p.confirmado,
+    procedimento_fechado: p.procedimento_fechado, valor: p.valor === null || p.valor === undefined ? null : Number(p.valor),
+    venda_ml: p.venda_ml === null || p.venda_ml === undefined ? null : Number(p.venda_ml)
   };
 }
 
@@ -210,11 +213,23 @@ router.patch('/crm/leads/:id/proximo', auth.exigeLogin, aw(async (req, res) => {
 /** Troca o status direto na tabela, sem registrar follow-up. */
 router.patch('/crm/leads/:id/status', auth.exigeLogin, aw(async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const status = String((req.body || {}).status || '');
+  const b = req.body || {};
+  const status = String(b.status || '');
   if (!STATUS_CRM.includes(status)) return res.status(400).json({ erro: 'status invalido' });
   const atual = (await q('SELECT * FROM pacientes WHERE id = $1', [id])).rows[0];
   if (!atual) return res.status(404).json({ erro: 'lead nao encontrado' });
-  if (atual.crm_status === status) return res.json({ lead: limpaLead(atual) });
+
+  // Realizado pode vir com a venda: procedimento, ml e valor. Vira fechamento (entra no faturamento).
+  const venda = status === 'realizado' && b.venda && typeof b.venda === 'object' ? b.venda : null;
+  let valor = null, ml = null, proc = null;
+  if (venda) {
+    valor = venda.valor === '' || venda.valor === undefined || venda.valor === null ? null : Number(String(venda.valor).replace(/\./g, '').replace(',', '.'));
+    ml = venda.ml === '' || venda.ml === undefined || venda.ml === null ? null : Number(String(venda.ml).replace(',', '.'));
+    proc = texto(venda.procedimento, 120) || atual.procedimento_interesse || null;
+    if (valor !== null && (!Number.isFinite(valor) || valor < 0 || valor > 1e7)) return res.status(400).json({ erro: 'valor invalido' });
+    if (ml !== null && (!Number.isFinite(ml) || ml < 0 || ml > 999)) return res.status(400).json({ erro: 'ml invalido' });
+  }
+  if (atual.crm_status === status && !venda) return res.json({ lead: limpaLead(atual) });
 
   // Em andamento precisa de proximo contato; fora dele, a regua para.
   const proximo = EM_ANDAMENTO.includes(status) ? (iso(atual.proximo_contato) || D.hoje()) : null;
@@ -222,8 +237,32 @@ router.patch('/crm/leads/:id/status', auth.exigeLogin, aw(async (req, res) => {
     `UPDATE pacientes SET crm_status=$1, proximo_contato=$2,
             motivo_perda = CASE WHEN $1 = 'perdida' THEN COALESCE(motivo_perda, 'Marcada como perdida') ELSE NULL END,
             atualizado_em=now() WHERE id=$3 RETURNING *`, [status, proximo, id]);
-  await anota(id, D.hoje(), 'Status: ' + (ROTULO_CRM[atual.crm_status] || atual.crm_status) + ' → ' + ROTULO_CRM[status], quem(req));
-  res.json({ lead: limpaLead(rows[0]) });
+  let lead = rows[0];
+  if (atual.crm_status !== status) {
+    await anota(id, D.hoje(), 'Status: ' + (ROTULO_CRM[atual.crm_status] || atual.crm_status) + ' → ' + ROTULO_CRM[status], quem(req));
+  }
+  if (venda && (valor !== null || ml !== null)) {
+    const r2 = await q(
+      `UPDATE pacientes SET compareceu=true, fechou = CASE WHEN $1::numeric > 0 THEN true ELSE fechou END,
+              status = CASE WHEN $1::numeric > 0 THEN 'fechou' ELSE status END,
+              valor=$1, venda_ml=$2, procedimento_fechado=COALESCE($3, procedimento_fechado),
+              data_fechamento = CASE WHEN $1::numeric > 0 THEN COALESCE(data_fechamento, data_consulta, $5::date) ELSE data_fechamento END,
+              atualizado_em=now() WHERE id=$4 RETURNING *`, [valor, ml, proc, id, D.hoje()]);
+    lead = r2.rows[0];
+    await anota(id, D.hoje(), 'Venda: ' + (proc || 'procedimento') + (ml !== null ? ', ' + String(ml).replace('.', ',') + ' ml' : '') +
+      (valor !== null ? ', R$ ' + valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : ''), quem(req));
+  }
+  res.json({ lead: limpaLead(lead) });
+}));
+
+/** Consultas da semana para a agenda (calendario). */
+router.get('/agenda', auth.exigeLogin, aw(async (req, res) => {
+  const de = D.valida(req.query.de) ? req.query.de : D.hoje();
+  const ate = D.valida(req.query.ate) ? req.query.ate : D.soma(de, 6);
+  const { rows } = await q(
+    `SELECT * FROM pacientes WHERE data_consulta BETWEEN $1 AND $2
+      ORDER BY data_consulta, hora_consulta NULLS FIRST, nome`, [de, ate]);
+  res.json({ de, ate, hoje: D.hoje(), consultas: rows.map(limpaLead) });
 }));
 
 /** Volta um lead perdido para o andamento. */

@@ -623,3 +623,39 @@ details.mais summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--i
 .pop-rodape{display:flex;align-items:center;gap:8px}
 .pop-rodape .sp{flex:1}
 .pop .res button{padding:8px 11px}
+
+/* ---- venda ao marcar Realizado ---- */
+.pop:has(.venda-form){width:auto;max-width:none;min-width:0}
+.venda-form{display:grid;gap:10px;padding:4px 10px 10px;width:280px;box-sizing:border-box}
+.venda-form input{width:100%;box-sizing:border-box}
+.venda-form label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--ink-3)}
+.venda-form input{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:10px;color:var(--ink,#111)}
+.venda-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.venda-form label{min-width:0}
+.venda-bts{display:flex;justify-content:flex-end;gap:8px}
+.venda-tx{display:block;margin-top:4px;font-size:12px;font-weight:600;color:#2F6B4F}
+
+/* ---- agenda da semana ---- */
+.ag-topo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 12px}
+.ag-topo .sp{flex:1}
+.ag-tit{font-size:15px;margin:0 6px}
+.ag-leg{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3)}
+.ag-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:8px}
+.ag-wrap{overflow-x:auto;border:1px solid var(--line,#e6e6e6);border-radius:14px}
+.ag{display:grid;grid-template-columns:56px repeat(7,minmax(120px,1fr));min-width:900px;position:relative}
+.ag-canto{grid-column:1;grid-row:1;background:#fafafa;border-bottom:1px solid var(--line,#e6e6e6)}
+.ag-dia{grid-row:1;padding:8px 6px;text-align:center;font-size:12px;font-weight:700;background:#fafafa;border-bottom:1px solid var(--line,#e6e6e6);border-left:1px solid #eee}
+.ag-dia.hoje{color:#B4532A}
+.ag-hora{grid-column:1;font-size:11px;color:var(--ink-3);padding:2px 6px;text-align:right;border-top:1px solid #f0f0f0}
+.ag-sem{display:flex;flex-direction:column;gap:3px;padding:3px;border-left:1px solid #eee;border-bottom:1px solid var(--line,#e6e6e6);min-height:28px}
+.ag-cel{border-left:1px solid #eee;border-top:1px solid #f3f3f3}
+.ag-cel.hoje{background:#FFF8F1}
+.ag-ev{position:relative;z-index:1;margin:1px 3px;border:none;border-radius:8px;padding:3px 7px;justify-content:flex-start;line-height:1.25;text-align:left;font:inherit;font-size:12px;cursor:pointer;overflow:hidden;display:flex;flex-direction:column;gap:1px}
+.ag-ev b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-ev small{font-size:11px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-ev .venda-tx{margin-top:0;color:inherit}
+.ag-marcada{background:#F3C94B;color:#3a2c00}
+.ag-conf{background:#7FC4F2;color:#0b2c42}
+.ag-ok{background:#3E8E63;color:#fff}
+.ag-falta{background:#E05A47;color:#fff}
+.ag-perdida{background:#BBB0AA;color:#2a2a2a}

@@ -1225,10 +1225,134 @@
       b.addEventListener('click', function () {
         var novo = b.dataset.st;
         fechaPop();
+        if (novo === 'realizado') return popVenda(l, ancora);
         if (novo === l.crm_status) return;
         api('/crm/leads/' + l.id + '/status', { method: 'PATCH', body: { status: novo } })
           .then(function () { toast('Status: ' + ROTULO_CRM[novo]); depoisCRM(l.id, el('gaveta').classList.contains('on')); })
           .catch(function (e) { toast(e.message, true); });
+      });
+    });
+  }
+
+  /** Ao marcar Realizado: o que foi vendido (procedimento, ml e valor). Vira fechamento no painel. */
+  function popVenda(l, ancora) {
+    var num = function (v) { return v === null || v === undefined ? '' : String(v).replace('.', ','); };
+    abrePop('<div class="pop-tit">Realizado · o que foi vendido?</div>' +
+      '<div class="venda-form">' +
+      '<label>Procedimento<input id="vd-proc" maxlength="120" value="' + esc(l.procedimento_fechado || l.interesse || '') + '" placeholder="Ex.: preenchimento labial"></label>' +
+      '<div class="venda-2"><label>Quantidade (ml)<input id="vd-ml" inputmode="decimal" value="' + num(l.venda_ml) + '" placeholder="0"></label>' +
+      '<label>Valor (R$)<input id="vd-valor" inputmode="decimal" value="' + num(l.valor) + '" placeholder="0,00"></label></div>' +
+      '<div class="venda-bts"><button class="btn peq" id="vd-sem">Sem venda</button><button class="btn dark peq" id="vd-ok">Salvar</button></div>' +
+      '</div>', ancora);
+    var foco = el('vd-ml'); if (foco) foco.focus();
+    function enviar(venda) {
+      var corpo = { status: 'realizado' };
+      if (venda) corpo.venda = venda;
+      fechaPop();
+      api('/crm/leads/' + l.id + '/status', { method: 'PATCH', body: corpo })
+        .then(function () {
+          toast(venda && venda.valor ? 'Realizado · ' + BRL2.format(Number(String(venda.valor).replace(/\./g, '').replace(',', '.')) || 0) : 'Status: Realizado');
+          depoisCRM(l.id, el('gaveta').classList.contains('on'));
+          if (CRM.modo === 'agenda') carregaAgenda();
+        })
+        .catch(function (e) { toast(e.message, true); });
+    }
+    el('vd-sem').addEventListener('click', function () { enviar(null); });
+    el('vd-ok').addEventListener('click', function () {
+      var ml = el('vd-ml').value.trim(), valor = el('vd-valor').value.trim();
+      if (!ml && !valor) return enviar(null);
+      enviar({ procedimento: el('vd-proc').value.trim(), ml: ml, valor: valor });
+    });
+    el('pop').querySelectorAll('input').forEach(function (i) {
+      i.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') el('vd-ok').click(); });
+    });
+  }
+
+  /** "2 ml · R$ 2.400" para quem foi Realizado com venda. */
+  function vendaTxt(l) {
+    if (l.crm_status !== 'realizado' || (l.valor === null && l.venda_ml === null)) return '';
+    var p = [];
+    if (l.venda_ml !== null) p.push(String(l.venda_ml).replace('.', ',') + ' ml');
+    if (l.valor !== null) p.push(BRL.format(l.valor));
+    return '<small class="venda-tx">' + p.join(' · ') + '</small>';
+  }
+
+  function vendaCurta(l) {
+    var p = [];
+    if (l.venda_ml !== null && l.venda_ml !== undefined) p.push(String(l.venda_ml).replace('.', ',') + ' ml');
+    if (l.valor !== null && l.valor !== undefined && l.crm_status === 'realizado') p.push(BRL.format(l.valor));
+    return p.length ? ' · ' + p.join(' · ') : '';
+  }
+
+  /* ---- agenda da semana (consultas marcadas) ---- */
+  var AG = { inicio: null, dados: null };
+  var DIAS_AG = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  var AG_INI = 7, AG_FIM = 20; // horas mostradas
+
+  function domingoDe(iso) {
+    var d = new Date(iso + 'T12:00:00');
+    d.setDate(d.getDate() - d.getDay());
+    return d.toISOString().slice(0, 10);
+  }
+  function corAgenda(c) {
+    if (c.crm_status === 'realizado' || c.fechou === true) return 'ag-ok';
+    if (c.compareceu === false || c.status === 'faltou') return 'ag-falta';
+    if (c.crm_status === 'perdida') return 'ag-perdida';
+    if (c.confirmado === true) return 'ag-conf';
+    return 'ag-marcada';
+  }
+  function carregaAgenda() {
+    if (!AG.inicio) AG.inicio = domingoDe((CRM.dados && CRM.dados.hoje) || new Date().toISOString().slice(0, 10));
+    el('crm-corpo').innerHTML = '<div class="carregando">Carregando a agenda...</div>';
+    return api('/agenda?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6)).then(function (r) {
+      AG.dados = r; renderAgenda();
+    }).catch(function (e) { el('crm-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir a agenda</b>' + esc(e.message) + '</div>'; });
+  }
+  function renderAgenda() {
+    var r = AG.dados, dias = [], i;
+    for (i = 0; i < 7; i++) dias.push(somaDias(AG.inicio, i));
+    var fim = dias[6], titulo = dataCurta(dias[0]) + ' a ' + dataCurta(fim);
+    var h = '<div class="ag-topo"><button class="btn peq" id="ag-ant" aria-label="Semana anterior">‹</button>' +
+      '<button class="btn peq" id="ag-hoje">Hoje</button><button class="btn peq" id="ag-prox" aria-label="Próxima semana">›</button>' +
+      '<b class="ag-tit">' + titulo + '</b><span class="cinza">' + r.consultas.length + ' consulta' + (r.consultas.length === 1 ? '' : 's') + '</span>' +
+      '<span class="sp"></span><span class="ag-leg"><i class="ag-marcada"></i>Marcada<i class="ag-conf"></i>Confirmada<i class="ag-ok"></i>Realizada<i class="ag-falta"></i>Faltou</span></div>';
+    var linhas = (AG_FIM - AG_INI) * 2;
+    h += '<div class="ag-wrap"><div class="ag" style="grid-template-rows:auto auto repeat(' + linhas + ',28px)">';
+    h += '<div class="ag-canto"></div>';
+    dias.forEach(function (d, k) {
+      h += '<div class="ag-dia' + (d === r.hoje ? ' hoje' : '') + '" style="grid-column:' + (k + 2) + '">' + Number(d.slice(8)) + ' · ' + DIAS_AG[k] + '</div>';
+    });
+    // faixa "sem horario"
+    h += '<div class="ag-hora" style="grid-row:2">—</div>';
+    dias.forEach(function (d, k) {
+      var sem = r.consultas.filter(function (c) { return c.data_consulta === d && !c.hora_consulta; });
+      h += '<div class="ag-sem" style="grid-column:' + (k + 2) + ';grid-row:2">' + sem.map(function (c) {
+        return '<button class="ag-ev ' + corAgenda(c) + '" data-ag="' + c.id + '"><b>' + esc(c.nome) + '</b><small>sem horário' + vendaCurta(c) + '</small></button>';
+      }).join('') + '</div>';
+    });
+    for (i = 0; i < linhas; i++) {
+      var hh = AG_INI + Math.floor(i / 2), mm = i % 2 ? '30' : '00';
+      h += '<div class="ag-hora" style="grid-row:' + (i + 3) + '">' + hh + ':' + mm + '</div>';
+      for (var k = 0; k < 7; k++) h += '<div class="ag-cel' + (dias[k] === r.hoje ? ' hoje' : '') + '" style="grid-column:' + (k + 2) + ';grid-row:' + (i + 3) + '"></div>';
+    }
+    r.consultas.filter(function (c) { return c.hora_consulta; }).forEach(function (c) {
+      var k = dias.indexOf(c.data_consulta); if (k < 0) return;
+      var p = c.hora_consulta.split(':'), slot = (Number(p[0]) - AG_INI) * 2 + (Number(p[1]) >= 30 ? 1 : 0);
+      slot = Math.max(0, Math.min(linhas - 2, slot));
+      h += '<button class="ag-ev ' + corAgenda(c) + '" data-ag="' + c.id + '" title="' + esc(c.nome + (c.interesse ? ' · ' + c.interesse : '')) + '" style="grid-column:' + (k + 2) + ';grid-row:' + (slot + 3) + ' / span 2">' +
+        '<b>' + esc(c.nome) + '</b><small>' + c.hora_consulta + vendaCurta(c) + '</small></button>';
+    });
+    h += '</div></div>';
+    el('crm-corpo').innerHTML = h;
+    el('ag-ant').addEventListener('click', function () { AG.inicio = somaDias(AG.inicio, -7); carregaAgenda(); });
+    el('ag-prox').addEventListener('click', function () { AG.inicio = somaDias(AG.inicio, 7); carregaAgenda(); });
+    el('ag-hoje').addEventListener('click', function () { AG.inicio = domingoDe(r.hoje); carregaAgenda(); });
+    el('crm-corpo').querySelectorAll('[data-ag]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var c = r.consultas.filter(function (x) { return x.id === Number(b.dataset.ag); })[0];
+        if (!c) return;
+        if (CRM.dados && !CRM.dados.leads.some(function (x) { return x.id === c.id; })) CRM.dados.leads.push(c);
+        abreGaveta(c.id);
       });
     });
   }
@@ -1244,6 +1368,7 @@
   }
 
   function renderCRM() {
+    if (CRM.modo === 'agenda') return AG.dados ? renderAgenda() : carregaAgenda();
     var alvo = el('crm-corpo'), leads = CRM.dados.leads;
     if (!leads.length) {
       alvo.innerHTML = '<div class="vazio"><b>Nenhum lead aqui</b>' +
@@ -1257,7 +1382,7 @@
       h += '<tr class="lin" data-id="' + l.id + '"><td><div class="nm">' + esc(l.nome) + '</div><div class="tel">' + esc(l.telefone || 'sem telefone') + '</div></td>' +
         '<td>' + (ROTULO_ORIGEM[l.origem] || esc(l.origem)) + '</td>' +
         '<td>' + (l.interesse ? esc(l.interesse) : '<span class="cinza">—</span>') + '</td>' +
-        '<td><button class="st st-' + l.crm_status + ' st-sel" data-status="' + l.id + '">' + (ROTULO_CRM[l.crm_status] || l.crm_status) + '</button></td>' +
+        '<td><button class="st st-' + l.crm_status + ' st-sel" data-status="' + l.id + '">' + (ROTULO_CRM[l.crm_status] || l.crm_status) + '</button>' + vendaTxt(l) + '</td>' +
         '<td>' + barraFU(l) + '</td><td>' + proxTxt(l) + '</td>' +
         '<td class="ult">' + (l.ultimo_resultado ? esc(l.ultimo_resultado) + '<small>' + dataCurta(l.ultimo_contato) + '</small>' : '<span class="cinza">—</span>') + '</td>' +
         '<td>' + (ATIVOS_CRM.indexOf(l.crm_status) >= 0 ? '<button class="btn peq" data-reg="' + l.id + '">Registrar</button>' : '') + '</td></tr>';
@@ -1287,7 +1412,7 @@
       doStatus.forEach(function (l) {
         h += '<div class="kcard" data-id="' + l.id + '"><div class="nm">' + esc(l.nome) + '</div>' +
           '<div class="mt">' + (l.interesse ? esc(l.interesse) + ' · ' : '') + (ROTULO_ORIGEM[l.origem] || l.origem) + ' · entrou ' + dataCurta(l.data_contato) + '</div>' +
-          '<div class="rd">' + barraFU(l) + proxTxt(l) + '</div></div>';
+          '<div class="rd">' + barraFU(l) + proxTxt(l) + '</div>' + vendaTxt(l) + '</div>';
       });
       h += '</div>';
     });
@@ -1483,7 +1608,7 @@
     b.addEventListener('click', function () {
       CRM.modo = b.dataset.modo;
       document.querySelectorAll('[data-modo]').forEach(function (x) { x.classList.toggle('on', x === b); });
-      if (CRM.dados) renderCRM();
+      if (CRM.modo === 'agenda') carregaAgenda(); else if (CRM.dados) renderCRM();
     });
   });
   var tCrm;

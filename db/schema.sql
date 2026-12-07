@@ -149,6 +149,8 @@ ON CONFLICT (nome) DO NOTHING;
 -- ---------------------------------------------------------------------------
 
 ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS crm_status       TEXT;
+-- Venda registrada ao marcar o lead como Realizado (quantos ml de produto).
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS venda_ml         NUMERIC(6,1);
 ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS fu_feitos        INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS proximo_contato  DATE;
 ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS ultimo_contato   DATE;
