@@ -50,7 +50,7 @@ a barra de baixo): Hoje, CRM, Pacientes, Retornos, Painel, Dia e Metas.
 - **CRM** — o lead até a consulta marcada. Abas Em andamento, Agendadas,
   Perdidas e Todos; filtros de origem e interesse; busca por nome ou final do
   telefone; visão Tabela ou Funil. A gaveta do lead registra cada follow-up
-  (régua de 7: o resultado define status e próximo contato), mostra o
+  (régua de 3 contatos em 3 dias seguidos: o resultado define status e próximo contato), mostra o
   histórico e as observações. "Agendou" já marca a consulta na Hoje.
 - **Pacientes** — busca (também por quem indicou), cadastro rápido de lead
   (nome, WhatsApp e origem obrigatória; indicação pede quem indicou) e a ficha

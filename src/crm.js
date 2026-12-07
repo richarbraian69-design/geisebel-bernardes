@@ -17,9 +17,9 @@ const EM_ANDAMENTO = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar', 'agu
 const AGENDADAS = ['agendada', 'realizado'];
 const ROTULO_CRM = { novo: 'Novo', em_atendimento: 'Em atendimento', avaliando: 'Avaliando', vai_agendar: 'Vai agendar depois',
   aguardando_pagamento: 'Aguardando pagamento', agendada: 'Agendada', realizado: 'Realizado', perdida: 'Perdida' };
-const MAX_FU = 7;
+const MAX_FU = 3;
 /** Dias ate o proximo contato depois do FU n (indice 0 = depois do FU 1). */
-const REGUA = [1, 2, 2, 3, 7, 15];
+const REGUA = [1, 1]; // 3 contatos em 3 dias seguidos
 
 const RESULTADOS = {
   nao_respondeu:      'Não respondeu',

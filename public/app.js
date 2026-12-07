@@ -1119,8 +1119,8 @@
                      agendada: 'Agendada', realizado: 'Realizado', perdida: 'Perdida' };
   var COLUNAS_FUNIL = ['novo', 'em_atendimento', 'avaliando', 'vai_agendar', 'aguardando_pagamento'];
   var ATIVOS_CRM = COLUNAS_FUNIL;
-  var REGUA = [1, 2, 2, 3, 7, 15];
-  var MAX_FU = 7;
+  var REGUA = [1, 1];
+  var MAX_FU = 3;
 
   function carregaCRM() {
     var qs = ['aba=' + CRM.aba];
@@ -1183,7 +1183,7 @@
       var cls = i <= l.fu_feitos ? 'f' : (i === l.fu_feitos + 1 && l.proximo_contato ? (l.proximo_contato < CRM.dados.hoje ? 'p' : 'h') : '');
       h += '<i class="' + cls + '"></i>';
     }
-    return h + '<span>' + l.fu_feitos + '/' + MAX_FU + '</span></span>';
+    return h + '<span>' + Math.min(l.fu_feitos, MAX_FU) + '/' + MAX_FU + '</span></span>';
   }
 
   function diasEntre(a, b) {
