@@ -52,7 +52,7 @@ a barra de baixo): Hoje, CRM, Pacientes, Retornos, Painel, Dia e Metas.
   telefone; visão Tabela ou Funil. A gaveta do lead registra cada follow-up
   (régua de 3 contatos em 3 dias seguidos: o resultado define status e próximo contato), mostra o
   histórico e as observações. "Agendou" já marca a consulta na Hoje.
-- **Pacientes** — busca (também por quem indicou), cadastro rápido de lead
+- **Pacientes** (sem aba própria desde 07/12; a ficha abre pela gaveta do CRM) — busca (também por quem indicou), cadastro rápido de lead
   (nome, WhatsApp e origem obrigatória; indicação pede quem indicou) e a ficha
   com orçamentos (Em aberto, Follow-up, Fechou, Perdeu com motivo) e
   recebimentos.

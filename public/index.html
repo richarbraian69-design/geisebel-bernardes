@@ -18,17 +18,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/estilo.css?v=11">
+<link rel="stylesheet" href="/estilo.css?v=12">
 </head>
 <body>
+<div class="fundo" aria-hidden="true"></div>
 <div class="shell">
 
   <nav class="rail" aria-label="Navegação">
     <div class="logo"><svg viewBox="0 0 24 24"><path d="M4 19V10M10 19V5M16 19v-6M22 19H2"/></svg></div>
     <button class="rail-b on" data-ir="hoje" title="Hoje"><svg viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"/></svg></button>
+    <button class="rail-b" data-ir="agenda" title="Agenda"><svg viewBox="0 0 24 24"><path d="M3 9h18M8 2v4M16 2v4M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M8 13h2M14 13h2M8 17h2M14 17h2"/></svg></button>
     <button class="rail-b" data-ir="crm" title="CRM"><svg viewBox="0 0 24 24"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg></button>
-    <button class="rail-b" data-ir="pacientes" title="Pacientes"><svg viewBox="0 0 24 24"><path d="M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M22 20v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></button>
-    <button class="rail-b" data-ir="retornos" title="Retornos"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button>
     <button class="rail-b" data-ir="painel" title="Painel"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></button>
     <button class="rail-b" data-ir="dia" title="Dia"><svg viewBox="0 0 24 24"><path d="M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z"/></svg></button>
     <button class="rail-b" data-ir="metas" title="Metas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></button>
@@ -216,15 +216,15 @@
           <p class="note" id="lev-note"></p>
         </section>
 
-        <!-- cenários -->
-        <section class="card c4">
+        <!-- cenários (escondido a pedido do Richar, 07/12) -->
+        <section class="card c4" hidden>
           <div class="card-h"><h3>Cenários</h3></div>
           <p class="lead">Toque para carregar no simulador.</p>
           <div class="scn" id="scn"></div>
         </section>
 
-        <!-- ritmo necessário -->
-        <section class="card c8">
+        <!-- ritmo necessário (escondido a pedido do Richar, 07/12) -->
+        <section class="card c8" hidden>
           <div class="card-h"><h3>Ritmo necessário</h3></div>
           <p class="lead">O que a engrenagem precisa entregar para a conta fechar, nos números do simulador.</p>
           <div class="stats">
@@ -268,12 +268,13 @@
       <section class="view" id="v-crm">
         <section class="card c12">
           <div class="crm-topo">
-            <div class="seg" id="crm-abas">
-              <button data-aba-crm="andamento" class="on">Em andamento <b>0</b></button>
-              <button data-aba-crm="agendadas">Agendadas <b>0</b></button>
-              <button data-aba-crm="perdidas">Perdidas <b>0</b></button>
-              <button data-aba-crm="todos">Todos <b>0</b></button>
-            </div>
+            <select class="filtro" id="crm-aba">
+              <option value="andamento">Em andamento</option>
+              <option value="agendadas">Agendadas</option>
+              <option value="perdidas">Perdidas</option>
+              <option value="todos">Todos</option>
+              <option value="retornos">Retornos</option>
+            </select>
             <select class="filtro" id="crm-origem"><option value="">Todas as origens</option></select>
             <select class="filtro" id="crm-interesse"><option value="">Todos os interesses</option></select>
             <div class="busca crm-busca">
@@ -281,20 +282,44 @@
               <input type="search" id="crm-busca" placeholder="Nome ou final do telefone" autocomplete="off">
             </div>
             <div class="sp"></div>
-            <div class="seg" id="crm-modo">
-              <button data-modo="tabela" class="on">Tabela</button>
-              <button data-modo="funil">Funil</button>
-              <button data-modo="agenda">Agenda</button>
-            </div>
+            <select class="filtro" id="crm-modo-sel">
+              <option value="tabela">Tabela</option>
+              <option value="funil">Funil</option>
+            </select>
           </div>
           <div id="crm-corpo"><div class="carregando">Carregando...</div></div>
+          <div id="crm-retornos" class="crm-ret" hidden>
+<section class="card sub">
+          <div class="card-h"><h3>Retornos</h3></div>
+          <p class="lead">Quem já devia voltar (até 60 dias) e quem volta nos próximos 30. A data sai sozinha do catálogo quando a paciente fecha.</p>
+          <div class="plista" id="ret-lista"><div class="carregando">Carregando...</div></div>
+        </section>
+        <section class="card sub">
+          <div class="card-h"><h3>Pacotes em andamento</h3></div>
+          <p class="lead">Sessões feitas de cada pacote. Toque em +1 a cada sessão.</p>
+          <div class="plista" id="pac-lista"><div class="carregando">Carregando...</div></div>
+        </section>
+        <section class="card sub">
+          <div class="card-h"><h3>Catálogo de procedimentos</h3><div class="sp"></div>
+            <button class="btn dark" id="b-novo-proc"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Procedimento</button></div>
+          <p class="lead">Um nome só para cada procedimento, com preço, sessões do pacote e intervalo de retorno. Sem intervalo, o retorno não é calculado.</p>
+          <div class="plista" id="proc-lista"><div class="carregando">Carregando...</div></div>
+        </section>
+      </div>
           <p class="note" id="crm-tintim"></p>
         </section>
         <button class="fab" id="crm-novo"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Novo lead</button>
       </section>
 
+      <!-- ===================== AGENDA ===================== -->
+      <section class="view" id="v-agenda">
+        <section class="card c12">
+          <div id="ag-corpo"><div class="carregando">Carregando...</div></div>
+        </section>
+      </section>
+
       <!-- ===================== PACIENTES ===================== -->
-      <section class="view" id="v-pacientes">
+      <section class="view" id="v-pacientes" hidden>
         <section class="card c12">
           <div class="card-h"><h3>Pacientes</h3><div class="sp"></div>
             <button class="btn dark" id="b-novo"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Novo lead</button>
@@ -309,26 +334,6 @@
             <button class="btn" id="b-csv"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>CSV</button>
           </div>
           <div class="plista" id="plista"><div class="carregando">Carregando...</div></div>
-        </section>
-      </section>
-
-      <!-- ===================== RETORNOS ===================== -->
-      <section class="view" id="v-retornos">
-        <section class="card c7">
-          <div class="card-h"><h3>Retornos</h3></div>
-          <p class="lead">Quem já devia voltar (até 60 dias) e quem volta nos próximos 30. A data sai sozinha do catálogo quando a paciente fecha.</p>
-          <div class="plista" id="ret-lista"><div class="carregando">Carregando...</div></div>
-        </section>
-        <section class="card c5">
-          <div class="card-h"><h3>Pacotes em andamento</h3></div>
-          <p class="lead">Sessões feitas de cada pacote. Toque em +1 a cada sessão.</p>
-          <div class="plista" id="pac-lista"><div class="carregando">Carregando...</div></div>
-        </section>
-        <section class="card c12">
-          <div class="card-h"><h3>Catálogo de procedimentos</h3><div class="sp"></div>
-            <button class="btn dark" id="b-novo-proc"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Procedimento</button></div>
-          <p class="lead">Um nome só para cada procedimento, com preço, sessões do pacote e intervalo de retorno. Sem intervalo, o retorno não é calculado.</p>
-          <div class="plista" id="proc-lista"><div class="carregando">Carregando...</div></div>
         </section>
       </section>
 
@@ -372,6 +377,6 @@
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="modal-cx" id="modal-cx"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/app.js?v=11"></script>
+<script src="/app.js?v=12"></script>
 </body>
 </html>

@@ -121,9 +121,8 @@
   /* ================= navegação ================= */
   var ABAS = [
     { id: 'hoje',      nome: 'Hoje',      icone: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2' },
+    { id: 'agenda',    nome: 'Agenda',    icone: 'M3 9h18M8 2v4M16 2v4M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M8 13h2M14 13h2M8 17h2M14 17h2' },
     { id: 'crm',       nome: 'CRM',       icone: 'M3 4h18l-7 8.5V19l-4 2v-8.5z' },
-    { id: 'pacientes', nome: 'Pacientes', icone: 'M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0' },
-    { id: 'retornos',  nome: 'Retornos',  icone: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2' },
     { id: 'painel',    nome: 'Painel',    icone: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z' },
     { id: 'dia',       nome: 'Dia',       icone: 'M7 16v-4M12 16V8M17 16v-6M4 4h16v16H4z' },
     { id: 'metas',     nome: 'Metas',     icone: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2' }
@@ -163,7 +162,7 @@
     if (id === 'hoje') carregaHoje();
     if (id === 'pacientes') carregaPacientes();
     if (id === 'crm') carregaCRM();
-    if (id === 'retornos') carregaRetornos();
+    if (id === 'agenda') carregaAgenda();
     if (id === 'dia') carregaDias();
   }
   document.querySelectorAll('[data-ir]').forEach(function (b) {
@@ -806,7 +805,7 @@
       ir: function () { el('hoje-data').value = sr.mais_antiga; carregaHoje(); } });
     if (followUps && followUps.length) itens.push({ n: followUps.length, t: 'follow-up' + (followUps.length === 1 ? '' : 's') + ' de orçamento',
       ir: function () { el('fu-lista').scrollIntoView({ behavior: 'smooth' }); } });
-    if (RET_ATRASADOS > 0) itens.push({ n: RET_ATRASADOS, t: 'retorno' + (RET_ATRASADOS === 1 ? '' : 's') + ' para chamar', ir: function () { vaPara('retornos'); } });
+    if (RET_ATRASADOS > 0) itens.push({ n: RET_ATRASADOS, t: 'retorno' + (RET_ATRASADOS === 1 ? '' : 's') + ' para chamar', ir: function () { vaPara('crm'); el('crm-aba').value = 'retornos'; mostraRetornosCRM(true); } });
     if (!P.ontem_preenchido.dia_lancado) itens.push({ n: '', t: 'Lançar investimento e leads de ' + dataCurta(P.ontem),
       ir: function () { vaPara('dia'); el('d-data').value = P.ontem; preencheDia(); } });
     alvo.innerHTML = '';
@@ -1164,9 +1163,9 @@
     });
   }
 
-  document.querySelectorAll('[data-aba-crm]').forEach(function (b) {
-        b.classList.toggle('on', b.dataset.abaCrm === CRM.aba);
-        b.querySelector('b').textContent = r.contagem[b.dataset.abaCrm];
+  var ROT_ABA = { andamento: 'Em andamento', agendadas: 'Agendadas', perdidas: 'Perdidas', todos: 'Todos' };
+      Array.prototype.forEach.call(el('crm-aba').options, function (o) {
+        if (ROT_ABA[o.value]) o.textContent = ROT_ABA[o.value] + ' (' + (r.contagem[o.value] || 0) + ')';
       });
       var sel = el('crm-interesse'), atual = sel.value;
       sel.innerHTML = '<option value="">Todos os interesses</option>' + r.interesses.map(function (i) {
@@ -1253,7 +1252,7 @@
         .then(function () {
           toast(venda && venda.valor ? 'Realizado · ' + BRL2.format(Number(String(venda.valor).replace(/\./g, '').replace(',', '.')) || 0) : 'Status: Realizado');
           depoisCRM(l.id, el('gaveta').classList.contains('on'));
-          if (CRM.modo === 'agenda') carregaAgenda();
+          if (abaAtual === 'agenda') carregaAgenda();
         })
         .catch(function (e) { toast(e.message, true); });
     }
@@ -1302,11 +1301,11 @@
     return 'ag-marcada';
   }
   function carregaAgenda() {
-    if (!AG.inicio) AG.inicio = domingoDe((CRM.dados && CRM.dados.hoje) || new Date().toISOString().slice(0, 10));
-    el('crm-corpo').innerHTML = '<div class="carregando">Carregando a agenda...</div>';
+    if (!AG.inicio) AG.inicio = domingoDe((CRM.dados && CRM.dados.hoje) || new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }));
+    el('ag-corpo').innerHTML = '<div class="carregando">Carregando a agenda...</div>';
     return api('/agenda?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6)).then(function (r) {
       AG.dados = r; renderAgenda();
-    }).catch(function (e) { el('crm-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir a agenda</b>' + esc(e.message) + '</div>'; });
+    }).catch(function (e) { el('ag-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir a agenda</b>' + esc(e.message) + '</div>'; });
   }
   function renderAgenda() {
     var r = AG.dados, dias = [], i;
@@ -1343,15 +1342,16 @@
         '<b>' + esc(c.nome) + '</b><small>' + c.hora_consulta + vendaCurta(c) + '</small></button>';
     });
     h += '</div></div>';
-    el('crm-corpo').innerHTML = h;
+    el('ag-corpo').innerHTML = h;
     el('ag-ant').addEventListener('click', function () { AG.inicio = somaDias(AG.inicio, -7); carregaAgenda(); });
     el('ag-prox').addEventListener('click', function () { AG.inicio = somaDias(AG.inicio, 7); carregaAgenda(); });
     el('ag-hoje').addEventListener('click', function () { AG.inicio = domingoDe(r.hoje); carregaAgenda(); });
-    el('crm-corpo').querySelectorAll('[data-ag]').forEach(function (b) {
+    el('ag-corpo').querySelectorAll('[data-ag]').forEach(function (b) {
       b.addEventListener('click', function () {
         var c = r.consultas.filter(function (x) { return x.id === Number(b.dataset.ag); })[0];
         if (!c) return;
-        if (CRM.dados && !CRM.dados.leads.some(function (x) { return x.id === c.id; })) CRM.dados.leads.push(c);
+        if (!CRM.dados) CRM.dados = { hoje: r.hoje, leads: [] };
+        if (!CRM.dados.leads.some(function (x) { return x.id === c.id; })) CRM.dados.leads.push(c);
         abreGaveta(c.id);
       });
     });
@@ -1368,7 +1368,6 @@
   }
 
   function renderCRM() {
-    if (CRM.modo === 'agenda') return AG.dados ? renderAgenda() : carregaAgenda();
     var alvo = el('crm-corpo'), leads = CRM.dados.leads;
     if (!leads.length) {
       alvo.innerHTML = '<div class="vazio"><b>Nenhum lead aqui</b>' +
@@ -1601,15 +1600,23 @@
     });
   }
 
-  document.querySelectorAll('[data-aba-crm]').forEach(function (b) {
-    b.addEventListener('click', function () { CRM.aba = b.dataset.abaCrm; carregaCRM(); });
+  /** Retornos mora dentro do CRM: a opcao "Retornos" troca a lista pelos retornos, pacotes e catalogo. */
+  function mostraRetornosCRM(sim) {
+    el('crm-retornos').hidden = !sim;
+    el('crm-corpo').hidden = sim;
+    el('crm-tintim').hidden = sim;
+    ['crm-origem', 'crm-interesse', 'crm-modo-sel'].forEach(function (i) { el(i).hidden = sim; });
+    document.querySelector('.crm-busca').hidden = sim;
+    if (sim) carregaRetornos();
+  }
+  el('crm-aba').addEventListener('change', function () {
+    if (this.value === 'retornos') return mostraRetornosCRM(true);
+    mostraRetornosCRM(false);
+    CRM.aba = this.value; carregaCRM();
   });
-  document.querySelectorAll('[data-modo]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      CRM.modo = b.dataset.modo;
-      document.querySelectorAll('[data-modo]').forEach(function (x) { x.classList.toggle('on', x === b); });
-      if (CRM.modo === 'agenda') carregaAgenda(); else if (CRM.dados) renderCRM();
-    });
+  el('crm-modo-sel').addEventListener('change', function () {
+    CRM.modo = this.value;
+    if (CRM.dados) renderCRM();
   });
   var tCrm;
   el('crm-busca').addEventListener('input', function () { clearTimeout(tCrm); tCrm = setTimeout(carregaCRM, 300); });
