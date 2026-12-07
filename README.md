@@ -27,6 +27,7 @@ public/                index.html, login.html, taxas.html, app.js, estilo.css, s
 | `TINTIM_TOKEN` | Protege `POST /api/tintim/webhook?token=...`, que cria o lead no CRM a cada contato novo do Tintim (sem duplicar telefone). Pelo menos 16 caracteres. Cada chamada fica em `tintim_eventos` |
 | `TINTIM_API_TOKEN` | Token pessoal do Tintim (Tokens de API). Liga o botão "Importar leads antigos do Tintim" no CRM e a sincronização de segurança a cada 15 min (últimos 2 dias) |
 | `TINTIM_ACCOUNT` | O `code` da conta da Geisebel no Tintim (o UUID da URL do painel dela) |
+| `JARVIS_TOKEN_SHA256` | Impressão digital (sha256 em hexadecimal) da chave do JARVIS. A chave fica só no `.env` do JARVIS; com `Authorization: Bearer <chave>` ele usa a API como o usuário `jarvis` (lê o painel, lança o Dia, cria leads, registra FU). Sem a variável, a porta fica fechada |
 | `TZ` | `America/Sao_Paulo` (opcional: o código já fixa o fuso nos cálculos) |
 
 No boot o app confere os tokens e escreve no log se algum ficou ausente, curto

@@ -65,6 +65,8 @@ app.use((err, req, res, next) => {
    Pega o caso em que uma referencia do Railway nao foi resolvida e ficou
    gravada como texto, o que transformaria o token numa string adivinhavel. */
 function conferirSegredos() {
+  const jd = process.env.JARVIS_TOKEN_SHA256;
+  console.log(jd ? (/^[0-9a-f]{64}$/i.test(jd.trim()) ? 'JARVIS_TOKEN_SHA256: ok (porta do JARVIS ligada).' : 'JARVIS_TOKEN_SHA256 invalida: precisa ser o sha256 em hexadecimal (64 caracteres).') : 'JARVIS_TOKEN_SHA256 nao definida: a porta do JARVIS fica desligada.');
   [['RESUMO_TOKEN', 32], ['PUBLIC_TOKEN', 24], ['TINTIM_TOKEN', 16]].forEach(([nome, minimo]) => {
     const v = process.env[nome];
     if (!v) return console.warn(`${nome} nao definida: a rota correspondente fica desligada.`);

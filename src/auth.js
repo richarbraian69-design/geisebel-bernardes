@@ -108,8 +108,22 @@ async function usuarioDaRequisicao(req) {
   return rows[0] || null;
 }
 
+/** Chave do JARVIS: "Authorization: Bearer <chave>" entra como o usuario jarvis.
+   No Railway fica so a impressao digital (JARVIS_TOKEN_SHA256); a chave mora no .env do JARVIS. */
+function usuarioJarvis(req) {
+  const digital = (process.env.JARVIS_TOKEN_SHA256 || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(digital)) return null;
+  const dado = (req.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (dado.length < 32) return null;
+  const hash = crypto.createHash('sha256').update(dado).digest('hex');
+  if (!seguroIgual(hash, digital)) return null;
+  return { id: null, login: 'jarvis', nome: 'JARVIS' };
+}
+
 /** Barra qualquer rota que toque em dado de paciente. */
 function exigeLogin(req, res, next) {
+  const jarvis = usuarioJarvis(req);
+  if (jarvis) { req.usuario = jarvis; return next(); }
   usuarioDaRequisicao(req)
     .then((u) => {
       if (!u) return res.status(401).json({ erro: 'sem sessao' });
