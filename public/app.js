@@ -1285,6 +1285,7 @@
 
   /* ---- agenda da semana (consultas marcadas) ---- */
   var AG = { inicio: null, dados: null };
+  var AT = { dados: null, erro: null };
   var DIAS_AG = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
   var AG_INI = 7, AG_FIM = 20; // horas mostradas
 
@@ -1303,19 +1304,26 @@
   function carregaAgenda() {
     if (!AG.inicio) AG.inicio = domingoDe((CRM.dados && CRM.dados.hoje) || new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }));
     el('ag-corpo').innerHTML = '<div class="carregando">Carregando a agenda...</div>';
-    return api('/agenda?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6)).then(function (r) {
-      AG.dados = r; renderAgenda();
-    }).catch(function (e) { el('ag-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir a agenda</b>' + esc(e.message) + '</div>'; })
-      .then(carregaAtendimentos);
+    el('at-corpo').innerHTML = '<div class="carregando">Carregando os atendimentos...</div>';
+    var at = api('/atendimentos?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6) + '&mes=' + somaDias(AG.inicio, 3).slice(0, 7))
+      .then(function (r) { AT.dados = r; }).catch(function (e) { AT.dados = null; AT.erro = e.message; });
+    return Promise.all([api('/agenda?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6)), at]).then(function (rs) {
+      AG.dados = rs[0]; renderAgenda();
+      if (AT.dados) renderAtendimentos();
+      else el('at-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir os atendimentos</b>' + esc(AT.erro || '') + '</div>';
+    }).catch(function (e) { el('ag-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir a agenda</b>' + esc(e.message) + '</div>'; });
   }
 
   /* ---- atendimentos do Clinicorp (cor da agenda; valor, origem e presença preenchidos à mão) ---- */
-  var AT = { dados: null };
-  function carregaAtendimentos() {
-    el('at-corpo').innerHTML = '<div class="carregando">Carregando os atendimentos...</div>';
-    return api('/atendimentos?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6) + '&mes=' + somaDias(AG.inicio, 3).slice(0, 7)).then(function (r) {
-      AT.dados = r; renderAtendimentos();
-    }).catch(function (e) { el('at-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir os atendimentos</b>' + esc(e.message) + '</div>'; });
+  /** Texto preto ou branco conforme a cor de fundo do Clinicorp. */
+  function tintaSobre(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return '#222';
+    var n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#222' : '#fff';
+  }
+  function estiloAt(a) {
+    var bg = a.cor_hex || '#ddd';
+    return 'background:' + bg + ';color:' + tintaSobre(bg) + (/^#?f{6}$/i.test(bg) ? ';box-shadow:inset 0 0 0 1px #ccc' : '');
   }
   function renderAtendimentos() {
     var r = AT.dados, rs = r.resumo, mes = MESES[Number(r.mes.slice(5)) - 1];
@@ -1351,7 +1359,7 @@
       var pac = a.tipo === 'Paciente';
       h += '<div class="at-l" data-at="' + a.id + '">' +
         '<i class="at-cor" style="background:' + esc(a.cor_hex || '#ccc') + '" title="' + esc(a.cor || '') + '"></i>' +
-        '<div class="at-nm"><b>' + esc(a.paciente) + '</b><small>' + esc(a.o_que_fez) + (a.cor ? ' · ' + esc(a.cor) : '') +
+        '<div class="at-nm"><b>' + esc(a.paciente) + '</b><small>' + (a.hora ? a.hora + ' · ' : '') + esc(a.o_que_fez) + (a.cor ? ' · ' + esc(a.cor) : '') +
         (a.observacao ? ' · ' + esc(a.observacao) : '') + '</small></div>';
       if (pac) {
         h += '<input class="at-v" inputmode="decimal" placeholder="R$" value="' + (a.valor === null ? '' : String(a.valor).replace('.', ',')) + '">' +
@@ -1379,12 +1387,13 @@
     });
   }
   function renderAgenda() {
-    var r = AG.dados, dias = [], i;
+    var r = AG.dados, dias = [], i, ats = (AT.dados && AT.dados.atendimentos) || [];
     for (i = 0; i < 7; i++) dias.push(somaDias(AG.inicio, i));
     var fim = dias[6], titulo = dataCurta(dias[0]) + ' a ' + dataCurta(fim);
     var h = '<div class="ag-topo"><button class="btn peq" id="ag-ant" aria-label="Semana anterior">‹</button>' +
       '<button class="btn peq" id="ag-hoje">Hoje</button><button class="btn peq" id="ag-prox" aria-label="Próxima semana">›</button>' +
-      '<b class="ag-tit">' + titulo + '</b><span class="cinza">' + r.consultas.length + ' consulta' + (r.consultas.length === 1 ? '' : 's') + '</span>' +
+      '<b class="ag-tit">' + titulo + '</b><span class="cinza">' + r.consultas.length + ' consulta' + (r.consultas.length === 1 ? '' : 's') +
+      (ats.length ? ' · ' + ats.length + ' atendimento' + (ats.length === 1 ? '' : 's') + ' do Clinicorp' : '') + '</span>' +
       '<span class="sp"></span><span class="ag-leg"><i class="ag-marcada"></i>Marcada<i class="ag-conf"></i>Confirmada<i class="ag-ok"></i>Realizada<i class="ag-falta"></i>Faltou</span></div>';
     var linhas = (AG_FIM - AG_INI) * 2;
     h += '<div class="ag-wrap"><div class="ag" style="grid-template-rows:auto auto repeat(' + linhas + ',28px)">';
@@ -1398,6 +1407,8 @@
       var sem = r.consultas.filter(function (c) { return c.data_consulta === d && !c.hora_consulta; });
       h += '<div class="ag-sem" style="grid-column:' + (k + 2) + ';grid-row:2">' + sem.map(function (c) {
         return '<button class="ag-ev ' + corAgenda(c) + '" data-ag="' + c.id + '"><b>' + esc(c.nome) + '</b><small>sem horário' + vendaCurta(c) + '</small></button>';
+      }).join('') + ats.filter(function (a) { return a.data === d && !a.hora; }).map(function (a) {
+        return '<div class="ag-ev ag-at" style="' + estiloAt(a) + '" title="' + esc(a.paciente + ' · ' + a.o_que_fez + (a.cor ? ' · ' + a.cor : '')) + '"><b>' + esc(a.paciente) + '</b><small>' + esc(a.o_que_fez) + '</small></div>';
       }).join('') + '</div>';
     });
     for (i = 0; i < linhas; i++) {
@@ -1411,6 +1422,18 @@
       slot = Math.max(0, Math.min(linhas - 2, slot));
       h += '<button class="ag-ev ' + corAgenda(c) + '" data-ag="' + c.id + '" title="' + esc(c.nome + (c.interesse ? ' · ' + c.interesse : '')) + '" style="grid-column:' + (k + 2) + ';grid-row:' + (slot + 3) + ' / span 2">' +
         '<b>' + esc(c.nome) + '</b><small>' + c.hora_consulta + vendaCurta(c) + '</small></button>';
+    });
+    ats.filter(function (a) { return a.hora; }).forEach(function (a) {
+      var k = dias.indexOf(a.data); if (k < 0) return;
+      var p = a.hora.split(':'), slot = (Number(p[0]) - AG_INI) * 2 + (Number(p[1]) >= 30 ? 1 : 0), span = 2;
+      if (a.hora_fim) {
+        var f = a.hora_fim.split(':'), fimSlot = (Number(f[0]) - AG_INI) * 2 + (Number(f[1]) > 30 ? 2 : Number(f[1]) > 0 ? 1 : 0);
+        span = Math.max(1, fimSlot - slot);
+      }
+      slot = Math.max(0, Math.min(linhas - 1, slot)); span = Math.min(span, linhas - slot);
+      h += '<div class="ag-ev ag-at" title="' + esc(a.paciente + ' · ' + a.o_que_fez + (a.cor ? ' · ' + a.cor : '')) + '" style="' + estiloAt(a) +
+        ';grid-column:' + (k + 2) + ';grid-row:' + (slot + 3) + ' / span ' + span + '"><b>' + esc(a.paciente) + '</b><small>' + a.hora +
+        (a.hora_fim ? '–' + a.hora_fim : '') + ' · ' + esc(a.o_que_fez) + '</small></div>';
     });
     h += '</div></div>';
     el('ag-corpo').innerHTML = h;

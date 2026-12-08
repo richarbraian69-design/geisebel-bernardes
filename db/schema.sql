@@ -210,3 +210,5 @@ CREATE TABLE IF NOT EXISTS atendimentos (
   UNIQUE (data, paciente, o_que_fez)
 );
 CREATE INDEX IF NOT EXISTS idx_atend_data ON atendimentos (data);
+ALTER TABLE atendimentos ADD COLUMN IF NOT EXISTS hora     TIME;
+ALTER TABLE atendimentos ADD COLUMN IF NOT EXISTS hora_fim TIME;

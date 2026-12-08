@@ -718,3 +718,4 @@ body{background:transparent}
 .at-v{width:90px}
 .at-v,.at-o,.at-c{font:inherit;font-size:12px;padding:5px 6px;border:1px solid #ddd;border-radius:8px;background:#fff}
 @media (max-width:640px){.at-res{grid-template-columns:repeat(2,1fr)}.at-l{flex-wrap:wrap}.at-nm{flex-basis:100%}}
+.ag-at{cursor:default}

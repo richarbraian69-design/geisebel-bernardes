@@ -17,6 +17,9 @@ const TIPOS = ['Paciente', 'Compromisso', 'Bloqueio'];
 // Nao sao venda: ficam fora da contagem de procedimentos.
 const NAO_PROCEDIMENTO = ['Retorno', 'Consulta nova'];
 
+const horaOk = (v) => v === undefined || v === null || v === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v));
+const horaOuNulo = (v) => (v === undefined || v === null || v === '' ? null : String(v));
+
 const iso = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v || null);
 
 const texto = (v, max) => {
@@ -29,6 +32,8 @@ function limpa(a) {
   return {
     id: a.id,
     data: iso(a.data),
+    hora: a.hora ? String(a.hora).slice(0, 5) : null,
+    hora_fim: a.hora_fim ? String(a.hora_fim).slice(0, 5) : null,
     paciente: a.paciente,
     cor: a.cor,
     cor_hex: a.cor_hex,
@@ -79,7 +84,7 @@ router.get('/atendimentos', auth.exigeLogin, aw(async (req, res) => {
   const ate = D.valida(req.query.ate) ? req.query.ate : D.soma(de, 6);
   const mes = (D.valida(req.query.mes + '-01') ? req.query.mes : de.slice(0, 7));
   const [lista, doMes] = await Promise.all([
-    q('SELECT * FROM atendimentos WHERE data BETWEEN $1 AND $2 ORDER BY data, id', [de, ate]),
+    q('SELECT * FROM atendimentos WHERE data BETWEEN $1 AND $2 ORDER BY data, hora NULLS LAST, id', [de, ate]),
     q("SELECT * FROM atendimentos WHERE to_char(data, 'YYYY-MM') = $1 ORDER BY data, id", [mes])
   ]);
   const doMesLimpo = doMes.rows.map(limpa);
@@ -98,19 +103,23 @@ router.post('/atendimentos/lote', auth.exigeLogin, aw(async (req, res) => {
     if (!texto(a.o_que_fez, 80)) erros.push(`item ${i + 1}: falta o que fez`);
     if (a.tipo && !TIPOS.includes(a.tipo)) erros.push(`item ${i + 1}: tipo invalido`);
     if (a.cor_hex && !/^#[0-9a-f]{6}$/i.test(a.cor_hex)) erros.push(`item ${i + 1}: cor_hex invalida`);
+    if (!horaOk(a.hora) || !horaOk(a.hora_fim)) erros.push(`item ${i + 1}: hora invalida (HH:MM)`);
   });
   if (erros.length) return res.status(400).json({ erro: erros.slice(0, 10).join('; ') });
 
   let novos = 0, atualizados = 0;
   for (const a of itens) {
     const { rows } = await q(
-      `INSERT INTO atendimentos (data, paciente, cor, cor_hex, o_que_fez, tipo, observacao, criado_por)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      `INSERT INTO atendimentos (data, paciente, cor, cor_hex, o_que_fez, tipo, observacao, criado_por, hora, hora_fim)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
        ON CONFLICT (data, paciente, o_que_fez) DO UPDATE SET cor=EXCLUDED.cor, cor_hex=EXCLUDED.cor_hex,
-         tipo=EXCLUDED.tipo, observacao=EXCLUDED.observacao, atualizado_em=now()
+         tipo=EXCLUDED.tipo, observacao=EXCLUDED.observacao,
+         hora=COALESCE(EXCLUDED.hora, atendimentos.hora), hora_fim=COALESCE(EXCLUDED.hora_fim, atendimentos.hora_fim),
+         atualizado_em=now()
        RETURNING (xmax = 0) AS novo`,
       [a.data, texto(a.paciente, 120), texto(a.cor, 40), texto(a.cor_hex, 7), texto(a.o_que_fez, 80),
-        a.tipo || 'Paciente', texto(a.observacao, 300), (req.usuario && req.usuario.login) || null]
+        a.tipo || 'Paciente', texto(a.observacao, 300), (req.usuario && req.usuario.login) || null,
+        horaOuNulo(a.hora), horaOuNulo(a.hora_fim)]
     );
     if (rows[0].novo) novos++; else atualizados++;
   }
