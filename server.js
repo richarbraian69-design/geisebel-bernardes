@@ -6,6 +6,7 @@ const { migrar } = require('./src/db');
 const { sincronizarUsuarios, usuarioDaRequisicao } = require('./src/auth');
 const rotas = require('./src/rotas');
 const crm = require('./src/crm');
+const atendimentos = require('./src/atendimentos');
 
 const PORT = process.env.PORT || 3000;
 const PUBLICO = path.join(__dirname, 'public');
@@ -26,6 +27,7 @@ app.use((req, res, next) => {
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 app.use('/api', crm.router);
+app.use('/api', atendimentos.router);
 app.use('/api', rotas);
 
 /* Paginas: o painel exige sessao; o resto e estatico.

@@ -185,3 +185,28 @@ CREATE TABLE IF NOT EXISTS tintim_eventos (
   paciente_id INTEGER,
   resultado   TEXT
 );
+
+-- ---------------------------------------------------------------------------
+-- Agenda de atendimentos (08/12/2026): a agenda do Clinicorp como ela e, com a
+-- cor de cada horario. Separada de pacientes para nao entrar no funil do
+-- trafego. Valor, origem e compareceu ficam em branco ate alguem preencher.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS atendimentos (
+  id            SERIAL PRIMARY KEY,
+  data          DATE NOT NULL,
+  paciente      TEXT NOT NULL,
+  cor           TEXT,
+  cor_hex       TEXT,
+  o_que_fez     TEXT NOT NULL,
+  tipo          TEXT NOT NULL DEFAULT 'Paciente',
+  observacao    TEXT,
+  valor         NUMERIC(10,2),
+  origem        TEXT,
+  compareceu    BOOLEAN,
+  criado_por    TEXT,
+  criado_em     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (data, paciente, o_que_fez)
+);
+CREATE INDEX IF NOT EXISTS idx_atend_data ON atendimentos (data);

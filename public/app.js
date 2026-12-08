@@ -1305,7 +1305,78 @@
     el('ag-corpo').innerHTML = '<div class="carregando">Carregando a agenda...</div>';
     return api('/agenda?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6)).then(function (r) {
       AG.dados = r; renderAgenda();
-    }).catch(function (e) { el('ag-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir a agenda</b>' + esc(e.message) + '</div>'; });
+    }).catch(function (e) { el('ag-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir a agenda</b>' + esc(e.message) + '</div>'; })
+      .then(carregaAtendimentos);
+  }
+
+  /* ---- atendimentos do Clinicorp (cor da agenda; valor, origem e presença preenchidos à mão) ---- */
+  var AT = { dados: null };
+  function carregaAtendimentos() {
+    el('at-corpo').innerHTML = '<div class="carregando">Carregando os atendimentos...</div>';
+    return api('/atendimentos?de=' + AG.inicio + '&ate=' + somaDias(AG.inicio, 6) + '&mes=' + somaDias(AG.inicio, 3).slice(0, 7)).then(function (r) {
+      AT.dados = r; renderAtendimentos();
+    }).catch(function (e) { el('at-corpo').innerHTML = '<div class="vazio"><b>Não consegui abrir os atendimentos</b>' + esc(e.message) + '</div>'; });
+  }
+  function renderAtendimentos() {
+    var r = AT.dados, rs = r.resumo, mes = MESES[Number(r.mes.slice(5)) - 1];
+    var h = '<div class="card-h"><h3>Atendimentos da semana</h3><div class="sp"></div><span class="cinza">cores como estão no Clinicorp</span></div>';
+    h += '<div class="at-res"><div><b>' + rs.procedimentos + '</b><small>procedimentos em ' + mes + '</small></div>' +
+      '<div><b>' + rs.consultas_novas + '</b><small>consultas novas</small></div>' +
+      '<div><b>' + rs.retornos + '</b><small>retornos</small></div>' +
+      '<div><b>' + rs.pacientes_unicas + '</b><small>pacientes no mês</small></div></div>';
+    if (rs.por_tipo.length) {
+      h += '<div class="at-tipos">' + rs.por_tipo.map(function (t) { return '<span>' + esc(t.nome) + ' <b>' + t.n + '</b></span>'; }).join('') + '</div>';
+    }
+    if (rs.semanas.length) {
+      h += '<div class="at-sem">' + rs.semanas.map(function (s) {
+        return '<span class="' + (s.baixa ? 'baixa' : '') + '">Semana de ' + dataCurta(s.inicio) + ': <b>' + s.atendimentos + '</b>' +
+          (s.baixa ? ' · agenda vazia, vale reforçar o tráfego' : '') + '</span>';
+      }).join('') + '</div>';
+    }
+    if (!r.atendimentos.length) {
+      el('at-corpo').innerHTML = h + '<div class="vazio">Nenhum atendimento lançado nesta semana.</div>';
+      return;
+    }
+    var opOrigem = '<option value="">Origem…</option>' + Object.keys(ROTULO_ORIGEM).map(function (k) {
+      return '<option value="' + k + '">' + ROTULO_ORIGEM[k] + '</option>';
+    }).join('');
+    h += '<div class="at-lista">';
+    var dia = null;
+    r.atendimentos.forEach(function (a) {
+      if (a.data !== dia) {
+        dia = a.data;
+        var wd = WD[new Date(a.data + 'T12:00:00Z').getUTCDay()];
+        h += '<div class="at-dia' + (a.data === r.hoje ? ' hoje' : '') + '">' + wd + ' · ' + dataCurta(a.data) + '</div>';
+      }
+      var pac = a.tipo === 'Paciente';
+      h += '<div class="at-l" data-at="' + a.id + '">' +
+        '<i class="at-cor" style="background:' + esc(a.cor_hex || '#ccc') + '" title="' + esc(a.cor || '') + '"></i>' +
+        '<div class="at-nm"><b>' + esc(a.paciente) + '</b><small>' + esc(a.o_que_fez) + (a.cor ? ' · ' + esc(a.cor) : '') +
+        (a.observacao ? ' · ' + esc(a.observacao) : '') + '</small></div>';
+      if (pac) {
+        h += '<input class="at-v" inputmode="decimal" placeholder="R$" value="' + (a.valor === null ? '' : String(a.valor).replace('.', ',')) + '">' +
+          '<select class="at-o">' + opOrigem.replace('value="' + (a.origem || '§') + '"', 'value="' + a.origem + '" selected') + '</select>' +
+          '<select class="at-c"><option value="">Presença…</option><option value="true"' + (a.compareceu === true ? ' selected' : '') + '>Compareceu</option>' +
+          '<option value="false"' + (a.compareceu === false ? ' selected' : '') + '>Faltou</option></select>';
+      } else {
+        h += '<span class="cinza at-tp">' + esc(a.tipo) + '</span>';
+      }
+      h += '</div>';
+    });
+    h += '</div>';
+    el('at-corpo').innerHTML = h;
+    el('at-corpo').querySelectorAll('[data-at]').forEach(function (l) {
+      var id = Number(l.dataset.at);
+      function salva(corpo) {
+        api('/atendimentos/' + id, { method: 'PATCH', body: corpo })
+          .then(function () { toast('Salvo'); })
+          .catch(function (e) { toast(e.message, true); });
+      }
+      var v = l.querySelector('.at-v'), o = l.querySelector('.at-o'), c = l.querySelector('.at-c');
+      if (v) v.addEventListener('change', function () { salva({ valor: v.value.trim() }); });
+      if (o) o.addEventListener('change', function () { salva({ origem: o.value }); });
+      if (c) c.addEventListener('change', function () { salva({ compareceu: c.value }); });
+    });
   }
   function renderAgenda() {
     var r = AG.dados, dias = [], i;
