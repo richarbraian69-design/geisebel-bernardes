@@ -722,10 +722,15 @@ async function montaPainel(data) {
   const pend = (await q(
     `SELECT COUNT(*)::int AS total, MIN(data_consulta) AS mais_antiga FROM pacientes
       WHERE data_consulta BETWEEN $1 AND $2 AND compareceu IS NULL`, [D.soma(data, -30), ontem])).rows[0];
+  // O mesmo buraco na agenda do Clinicorp: atendimento passado sem Veio/Faltou e sem valor pago.
+  const pendAg = (await q(
+    `SELECT COUNT(*)::int AS total, MIN(data) AS mais_antiga FROM (${M.AGENDA_SQL}) g
+      WHERE data BETWEEN $1 AND $2 AND NOT veio AND NOT faltou`, [D.soma(data, -30), ontem])).rows[0];
   return {
     data, ontem,
     follow_ups_pendentes: fu.length,
     consultas_sem_resultado: { total: pend.total, mais_antiga: iso(pend.mais_antiga) },
+    agenda_sem_resultado: { total: pendAg.total, mais_antiga: iso(pendAg.mais_antiga) },
     periodos: { ontem: dOntem, sete_dias: d7, mes: funil.mes },
     funil: funil.etapas,
     origens, meta, retornos,

@@ -163,6 +163,7 @@
     if (id === 'pacientes') carregaPacientes();
     if (id === 'crm') carregaCRM();
     if (id === 'agenda') carregaAgenda();
+    if ((id === 'painel' || id === 'metas') && P) carregaPainel();   // sempre com os números do banco
     if (id === 'dia') carregaDias();
   }
   document.querySelectorAll('[data-ir]').forEach(function (b) {
@@ -327,6 +328,14 @@
         dataCurta(sr.mais_antiga) + '). Sem isso o comparecimento não é medido. ' +
         '<b style="text-decoration:underline;cursor:pointer" id="ir-pend">Marcar agora</b></div></div>');
       al.querySelector('#ir-pend').addEventListener('click', function () { el('hoje-data').value = sr.mais_antiga; vaPara('hoje'); });
+    }
+    var sa = P.agenda_sem_resultado;
+    if (sa && sa.total > 0) {
+      al.insertAdjacentHTML('beforeend', '<div class="aviso"><span class="ai">⚠️</span><div>' + sa.total +
+        ' atendimento' + (sa.total === 1 ? '' : 's') + ' da Agenda dos últimos 30 dias sem valor e sem Veio ou Faltou (o mais antigo em ' +
+        dataCurta(sa.mais_antiga) + '). Sem isso o comparecimento e as vendas do mês ficam incompletos. ' +
+        '<b style="text-decoration:underline;cursor:pointer" id="ir-pend-ag">Preencher na Agenda</b></div></div>');
+      al.querySelector('#ir-pend-ag').addEventListener('click', function () { vaPara('agenda'); });
     }
     if (P.follow_ups_pendentes > 0) {
       al.insertAdjacentHTML('beforeend', '<div class="aviso neutro"><span class="ai">💬</span><div>' + P.follow_ups_pendentes +
@@ -1377,7 +1386,7 @@
       var id = Number(l.dataset.at);
       function salva(corpo) {
         api('/atendimentos/' + id, { method: 'PATCH', body: corpo })
-          .then(function () { toast('Salvo'); })
+          .then(function () { toast('Salvo'); carregaPainel(); })   // valor, origem e presença mudam o Painel e as Metas
           .catch(function (e) { toast(e.message, true); });
       }
       var v = l.querySelector('.at-v'), o = l.querySelector('.at-o'), c = l.querySelector('.at-c');
@@ -2178,7 +2187,7 @@
       'Faturado: ' + BRL.format(meta.faturado) + ' (' + N0.format(Math.round(meta.pc || 0)) + '% da meta)\n' +
       'Falta: ' + BRL.format(meta.falta) + ' em ' + meta.dias_restantes + ' dias\n\n' +
       'MÊS\n' +
-      'Leads: ' + m.leads + ' · Agendados: ' + m.agendados + ' · Compareceram: ' + m.compareceram + ' · Fecharam: ' + m.fecharam + '\n' +
+      'Leads: ' + m.leads + ' · Agendados: ' + (m.agendados + (m.consultas_agenda || 0)) + ' · Compareceram: ' + m.compareceram + ' · Fecharam: ' + m.fecharam + '\n' +
       'Agendamento: ' + pctTxt(m.taxa_agendamento) + ' · Comparecimento: ' + pctTxt(m.taxa_comparecimento) +
       ' · Fechamento: ' + pctTxt(m.taxa_fechamento) + '\n' +
       'Ticket: ' + dinTxt(m.ticket_medio) + ' · CPL: ' + (m.cpl ? BRL2.format(m.cpl) : '—') +
