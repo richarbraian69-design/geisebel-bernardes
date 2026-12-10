@@ -8,16 +8,21 @@ const ORIGENS = ['trafego', 'organico', 'google', 'indicacao', 'retorno', 'outro
 const STATUS  = ['novo', 'em_conversa', 'agendado', 'confirmado', 'compareceu', 'faltou', 'fechou', 'nao_fechou'];
 const STATUS_OPORTUNIDADE = ['em_aberto', 'follow_up', 'fechou', 'perdeu'];
 
-/* Toda venda: a do paciente (primeiro fechamento) e as oportunidades fechadas
+/* Toda venda: a do paciente (primeiro fechamento), as oportunidades fechadas
    depois que ja contam por conta propria (segundo procedimento do mesmo
-   paciente). Assim nenhuma venda nova muda a data de uma venda antiga. */
+   paciente) e os atendimentos da agenda do Clinicorp com valor pago (na data
+   do atendimento; sem origem preenchida, contam como 'outro'). Assim nenhuma
+   venda nova muda a data de uma venda antiga. */
 const VENDAS_SQL = `
   SELECT p.id AS paciente_id, p.origem, p.valor, p.data_fechamento AS data
     FROM pacientes p WHERE p.fechou AND p.data_fechamento IS NOT NULL
   UNION ALL
   SELECT o.paciente_id, p.origem, o.valor, o.data_fechamento AS data
     FROM oportunidades o JOIN pacientes p ON p.id = o.paciente_id
-   WHERE o.status = 'fechou' AND o.conta_venda AND o.data_fechamento IS NOT NULL`;
+   WHERE o.status = 'fechou' AND o.conta_venda AND o.data_fechamento IS NOT NULL
+  UNION ALL
+  SELECT NULL::int AS paciente_id, COALESCE(a.origem, 'outro') AS origem, a.valor, a.data
+    FROM atendimentos a WHERE a.tipo = 'Paciente' AND a.valor > 0`;
 
 const pct = (a, b) => (b > 0 ? (a / b) * 100 : null);
 const div = (a, b) => (b > 0 ? a / b : null);
@@ -73,8 +78,12 @@ async function periodo(de, ate) {
     q(`SELECT COUNT(*)::int AS retornos_marcados
        FROM pacientes WHERE data_retorno BETWEEN $1 AND $2`, [de, ate]),
 
+    // O valor da agenda e o "Valor Pago" do Clinicorp: entra como venda e como entrada.
     q(`SELECT COALESCE(SUM(valor), 0)::float AS recebido, COUNT(*)::int AS recebimentos
-       FROM recebimentos WHERE data BETWEEN $1 AND $2`, [de, ate])
+       FROM (SELECT valor, data FROM recebimentos
+             UNION ALL
+             SELECT valor, data FROM atendimentos WHERE tipo = 'Paciente' AND valor > 0) r
+       WHERE data BETWEEN $1 AND $2`, [de, ate])
   ]);
 
   const c = coorte.rows[0], a = agenda.rows[0], v = vendas.rows[0];
